@@ -711,6 +711,8 @@ export default function App() {
   const [datasSelecionadasPauta, setDatasSelecionadasPauta] = useState({});
   // Filtro de polo na aba Chamada ('todos' ou o id de um polo).
   const [filtroLocalPauta, setFiltroLocalPauta] = useState('todos');
+  // Filtro de instrumento na aba Chamada ('todos' ou o id do instrumento).
+  const [filtroInstrumentoPauta, setFiltroInstrumentoPauta] = useState('todos');
   const [novoMaterial, setNovoMaterial] = useState({ titulo: '', tipo: 'PDF', instrumento: 'todos', link: '' });
   const [erroMaterial, setErroMaterial] = useState('');
   const [salvandoMaterial, setSalvandoMaterial] = useState(false);
@@ -738,6 +740,7 @@ export default function App() {
   const [abaRelatorio, setAbaRelatorio] = useState('financeiro'); // financeiro | chamada | pagamentos | alunos
   const [relatorioMesFiltro, setRelatorioMesFiltro] = useState(new Date().toISOString().slice(0, 7)); // 'YYYY-MM' — usado nos relatórios de Financeiro e Chamada
   const [relatorioPoloFiltro, setRelatorioPoloFiltro] = useState(''); // '' = todos os polos — usado nos 4 relatórios
+  const [relatorioInstrumentoFiltro, setRelatorioInstrumentoFiltro] = useState(''); // '' = todos — Chamada, Pagamentos e Geral de Alunos
   const [gerandoPdfRelatorio, setGerandoPdfRelatorio] = useState(false);
   const relatorioConteudoRef = useRef(null); // aponta pro cartão do relatório visível agora (só um fica visível por vez)
 
@@ -4241,14 +4244,19 @@ export default function App() {
       const nomePolo = LOCALIZACOES.find((p) => p.id === relatorioPoloFiltro)?.nome || relatorioPoloFiltro;
       linhas = linhas.filter((l) => l.local === nomePolo);
     }
+    if (relatorioInstrumentoFiltro) {
+      // Pacote/igreja não tem instrumento — com o filtro ligado, mostra só as contas individuais.
+      linhas = linhas.filter((l) => l.tipo === 'individual' && l.itemOriginal?.instrumento === relatorioInstrumentoFiltro);
+    }
     return linhas;
-  }, [relatorioFinanceiro, relatorioPoloFiltro]);
+  }, [relatorioFinanceiro, relatorioPoloFiltro, relatorioInstrumentoFiltro]);
 
   // "Geral de alunos": cada agendamento com os dados básicos de cadastro, filtrado por polo
   // se um filtro foi escolhido.
   const relatorioGeralAlunos = useMemo(() => {
     return agendamentos
       .filter((item) => !relatorioPoloFiltro || item.local === relatorioPoloFiltro)
+      .filter((item) => !relatorioInstrumentoFiltro || item.instrumento === relatorioInstrumentoFiltro)
       .map((item) => {
         const polo = LOCALIZACOES.find((l) => l.id === item.local);
         return {
@@ -4271,7 +4279,7 @@ export default function App() {
         a.dia.localeCompare(b.dia) ||
         a.nome.localeCompare(b.nome)
       );
-  }, [agendamentos, relatorioPoloFiltro]);
+  }, [agendamentos, relatorioPoloFiltro, relatorioInstrumentoFiltro]);
 
   // "Chamada/Frequência": agrupa as presenças já registradas (aba Pauta) por aluno, dentro
   // do mês escolhido, contando quantas aulas tiveram chamada feita e em quantas o aluno
@@ -4289,6 +4297,7 @@ export default function App() {
         const item = agendamentos.find((a) => a.id === agendamentoId);
         if (!item) return null;
         if (relatorioPoloFiltro && item.local !== relatorioPoloFiltro) return null;
+        if (relatorioInstrumentoFiltro && item.instrumento !== relatorioInstrumentoFiltro) return null;
         const polo = LOCALIZACOES.find((l) => l.id === item.local);
         return {
           nome: item.nome || '',
@@ -4302,7 +4311,7 @@ export default function App() {
       })
       .filter(Boolean)
       .sort((a, b) => a.nome.localeCompare(b.nome));
-  }, [presencasCadastradas, agendamentos, relatorioMesFiltro, relatorioPoloFiltro]);
+  }, [presencasCadastradas, agendamentos, relatorioMesFiltro, relatorioPoloFiltro, relatorioInstrumentoFiltro]);
 
   // "Financeiro": receita de verdade recebida no mês escolhido (soma de quem foi marcado
   // como pago com a data de pagamento dentro desse mês — individual e pacote/igreja,
@@ -5833,6 +5842,22 @@ export default function App() {
               </div>
             )}
 
+            {agendamentos.length > 0 && (
+              <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Filtrar por Instrumento</label>
+                <select
+                  value={filtroInstrumentoPauta}
+                  onChange={(e) => setFiltroInstrumentoPauta(e.target.value)}
+                  className="w-full sm:w-72 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="todos">Todos os Instrumentos</option>
+                  {INSTRUMENTOS.map(inst => (
+                    <option key={inst.id} value={inst.id}>{inst.nome}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {agendamentos.length === 0 ? (
               <div className="text-center py-12 text-slate-400">Nenhum aluno cadastrado ainda.</div>
             ) : (
@@ -5848,7 +5873,7 @@ export default function App() {
                     polo.id === '__outros__'
                       ? !LOCALIZACOES.some((l) => l.id === item.local)
                       : item.local === polo.id
-                  )).sort((a, b) => (
+                  )).filter((item) => filtroInstrumentoPauta === 'todos' || item.instrumento === filtroInstrumentoPauta).sort((a, b) => (
                     (a.horario || a.horarioLabel || '').localeCompare(b.horario || b.horarioLabel || '')
                   ) || (a.nome || '').localeCompare(b.nome || ''));
                   if (alunosDoPolo.length === 0) return null;
@@ -7816,6 +7841,22 @@ export default function App() {
                     ))}
                   </select>
                 </div>
+
+                {abaRelatorio !== 'financeiro' && (
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 uppercase mb-1">Instrumento</label>
+                    <select
+                      value={relatorioInstrumentoFiltro}
+                      onChange={(e) => setRelatorioInstrumentoFiltro(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
+                    >
+                      <option value="">Todos os instrumentos</option>
+                      {INSTRUMENTOS.map((inst) => (
+                        <option key={inst.id} value={inst.id}>{inst.nome}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="flex gap-2 ml-auto">
                   <button
