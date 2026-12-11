@@ -709,6 +709,8 @@ export default function App() {
   const [avaliacoesCadastradas, setAvaliacoesCadastradas] = useState([]);
   const [materiaisCadastrados, setMateriaisCadastrados] = useState([]);
   const [datasSelecionadasPauta, setDatasSelecionadasPauta] = useState({});
+  // Filtro de polo na aba Chamada ('todos' ou o id de um polo).
+  const [filtroLocalPauta, setFiltroLocalPauta] = useState('todos');
   const [novoMaterial, setNovoMaterial] = useState({ titulo: '', tipo: 'PDF', instrumento: 'todos', link: '' });
   const [erroMaterial, setErroMaterial] = useState('');
   const [salvandoMaterial, setSalvandoMaterial] = useState(false);
@@ -5815,6 +5817,22 @@ export default function App() {
               </p>
             </div>
 
+            {agendamentos.length > 0 && (
+              <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Filtrar por Polo</label>
+                <select
+                  value={filtroLocalPauta}
+                  onChange={(e) => setFiltroLocalPauta(e.target.value)}
+                  className="w-full sm:w-72 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="todos">Todos os Polos</option>
+                  {LOCALIZACOES.map(l => (
+                    <option key={l.id} value={l.id}>{l.nome}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {agendamentos.length === 0 ? (
               <div className="text-center py-12 text-slate-400">Nenhum aluno cadastrado ainda.</div>
             ) : (
@@ -5825,12 +5843,14 @@ export default function App() {
                   // nenhum id de LOCALIZACOES — assim ele não desaparece da pauta, só cai
                   // num grupo "Outros" no final.
                   { id: '__outros__', nome: 'Outros' }
-                ].map((polo) => {
+                ].filter((polo) => filtroLocalPauta === 'todos' || polo.id === filtroLocalPauta).map((polo) => {
                   const alunosDoPolo = agendamentos.filter((item) => (
                     polo.id === '__outros__'
                       ? !LOCALIZACOES.some((l) => l.id === item.local)
                       : item.local === polo.id
-                  ));
+                  )).sort((a, b) => (
+                    (a.horario || a.horarioLabel || '').localeCompare(b.horario || b.horarioLabel || '')
+                  ) || (a.nome || '').localeCompare(b.nome || ''));
                   if (alunosDoPolo.length === 0) return null;
 
                   // Agrupa os alunos do polo por turma (instrumento + dia) — o mesmo
