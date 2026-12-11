@@ -286,6 +286,27 @@ const REGRAS_COBRANCA = {
   agualimpa: { modelo: 'pacote_quinzena', valorAula: 200 }
 };
 
+// Preço combinado individual em São Luiz (acordado com estes alunos, diferente dos R$ 50
+// do polo). Só estes nomes usam o valor combinado na cobrança por chamada; os demais
+// alunos de São Luiz continuam com R$ 50. A chave é o nome normalizado (sem acento,
+// espaço ou pontuação) — se o nome cadastrado for diferente, o aluno volta ao padrão.
+const VALOR_AULA_COMBINADO_SAO_LUIZ = {
+  davilucassouzabraun: 25,
+  victorgabrieldesouzabraun: 25,
+  anajuliabraunjoi: 25,
+  luzmariabraunjoi: 25,
+  elioenaialvesmiranda: 30,
+  wemersomdanielbraun: 30,
+  walisomdanielbraun: 30,
+  beatrizelermirandaalves: 30
+};
+
+// Valor por aula que vale para a cobrança deste agendamento (quinzena de São Luiz).
+const valorAulaCobranca = (ag, regra) => {
+  const combinado = ag.local === 'saoluiz' ? VALOR_AULA_COMBINADO_SAO_LUIZ[normalizarTexto(ag.nome)] : undefined;
+  return combinado ?? regra.valorAula;
+};
+
 const DIA_MS = 86400000;
 const diasEntreIso = (ancoraIso, iso) => Math.round((paraDataLocal(iso) - paraDataLocal(ancoraIso)) / DIA_MS);
 const somarDiasIso = (iso, n) => { const d = paraDataLocal(iso); d.setDate(d.getDate() + n); return paraISO(d); };
@@ -365,7 +386,7 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
           tipo: 'individual',
           nome,
           local,
-          valor: b.datas.length * regra.valorAula,
+          valor: b.datas.length * valorAulaCobranca(ag, regra),
           periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
           vencimento: b.fim,
           proximo: `quinzena que termina em ${dataBrIso(somarDiasIso(b.fim, 15))}`
@@ -503,6 +524,8 @@ export {
   calcularCobrancasPorChamada,
   valorSugeridoRecibo,
   formatarBRL,
+  VALOR_AULA_COMBINADO_SAO_LUIZ,
+  valorAulaCobranca,
   CICLO_VENCIMENTO_DIAS_POR_POLO,
   MINUTOS_TOLERANCIA_FALTA_AUTOMATICA,
   PARCELAS_POR_POLO,

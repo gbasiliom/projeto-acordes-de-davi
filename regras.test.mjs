@@ -124,3 +124,33 @@ test('diagnosticarVagas: aluno em vaga já ocupada não gera nada; dois alunos n
   assert.equal(r.duplicadas.length, 1);
   assert.deepEqual(r.duplicadas[0].alunos, ['Bia', 'Caio']);
 });
+
+// --- Preço combinado em São Luiz: só para os alunos da lista ---
+import { valorAulaCobranca, VALOR_AULA_COMBINADO_SAO_LUIZ } from './regras.mjs';
+
+test('São Luiz: aluno da lista paga o preço combinado; os demais pagam R$ 50', () => {
+  const agendamentos = [
+    { id: 'ag1', nome: 'Davi Lucas Souza Braun', local: 'saoluiz' },
+    { id: 'ag2', nome: 'Outro Aluno', local: 'saoluiz' }
+  ];
+  const datas = ['2026-01-09', '2026-01-16', '2026-01-23'];
+  const presencas = [];
+  for (const agendamentoId of ['ag1', 'ag2']) {
+    for (const data of datas) {
+      presencas.push({ agendamentoId, local: 'saoluiz', data, presente: true, uid: 'x' });
+    }
+  }
+  const cobrancas = calcularCobrancasPorChamada({
+    agendamentos, presencas, pagas: {}, nomePolo: () => 'São Luiz'
+  });
+  const somaDo = (nome) => cobrancas.filter((c) => c.nome === nome).reduce((t, c) => t + c.valor, 0);
+  assert.equal(somaDo('Davi Lucas Souza Braun'), 25 * 3);
+  assert.equal(somaDo('Outro Aluno'), 50 * 3);
+});
+
+test('valorAulaCobranca: só São Luiz usa o combinado; outros polos seguem a regra', () => {
+  assert.equal(valorAulaCobranca({ local: 'saoluiz', nome: 'Walisom daniel Braun' }, REGRAS_COBRANCA.saoluiz), 30);
+  assert.equal(valorAulaCobranca({ local: 'saoluiz', nome: 'Beatriz Eler Miranda Alves' }, REGRAS_COBRANCA.saoluiz), 30);
+  assert.equal(valorAulaCobranca({ local: 'matafria', nome: 'Davi Lucas Souza Braun' }, REGRAS_COBRANCA.matafria), 30);
+  assert.equal(Object.keys(VALOR_AULA_COMBINADO_SAO_LUIZ).length, 8);
+});
