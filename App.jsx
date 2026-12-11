@@ -5882,8 +5882,12 @@ export default function App() {
                   // agrupamento que já existe na grade de horários, só que a partir do
                   // que ficou salvo no cadastro de cada aluno.
                   const turmasDoGrupo = new Map();
+                  // Com filtro de instrumento escolhido, junta todos os alunos desse instrumento
+                  // na mesma lista, mesmo que tenham dias diferentes ("*" = todos os dias).
                   alunosDoPolo.forEach((item) => {
-                    const chaveTurma = `${item.instrumento}|${diaDoAgendamento(item) || 'sem-dia'}`;
+                    const chaveTurma = filtroInstrumentoPauta !== 'todos'
+                      ? `${item.instrumento}|*`
+                      : `${item.instrumento}|${diaDoAgendamento(item) || 'sem-dia'}`;
                     if (!turmasDoGrupo.has(chaveTurma)) turmasDoGrupo.set(chaveTurma, []);
                     turmasDoGrupo.get(chaveTurma).push(item);
                   });
@@ -5907,7 +5911,12 @@ export default function App() {
                         <div className="space-y-5">
                           {Array.from(turmasDoGrupo.entries()).map(([chaveTurma, alunosDaTurma]) => {
                             const [instrumentoTurma, diaTurma] = chaveTurma.split('|');
-                            const datas = gerarDatasDaTurma({ dia: diaTurma }, polo.dataInicioAulas);
+                            const modoInstrumento = diaTurma === '*';
+                            const diasDaTurma = modoInstrumento
+                              ? [...new Set(alunosDaTurma.map((i) => diaDoAgendamento(i) || 'sem-dia'))]
+                              : [diaTurma];
+                            const datasPorDia = new Map(diasDaTurma.map((d) => [d, gerarDatasDaTurma({ dia: d }, polo.dataInicioAulas)]));
+                            const datas = [...new Set(diasDaTurma.flatMap((d) => datasPorDia.get(d)))].sort();
                             const chaveEstado = `${polo.id}|${chaveTurma}`;
                             const hojeIso = paraISO(new Date());
                             const dataEscolhida = datasSelecionadasPauta[chaveEstado]
@@ -5920,10 +5929,13 @@ export default function App() {
                                 <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                                   <div>
                                     <p className="text-sm font-bold text-slate-700 capitalize">
-                                      {instrumentoTurma} — {diaTurma !== 'sem-dia' ? diaTurma : 'Horário não definido'}
+                                      {instrumentoTurma} — {modoInstrumento ? 'todos os dias' : (diaTurma !== 'sem-dia' ? diaTurma : 'Horário não definido')}
                                     </p>
                                     <p className="text-xs text-slate-400">
                                       {alunosDaTurma.length} {alunosDaTurma.length === 1 ? 'aluno' : 'alunos'}
+                                      {modoInstrumento && diasDaTurma.filter((d) => d !== 'sem-dia').length > 0 && (
+                                        <> · {diasDaTurma.filter((d) => d !== 'sem-dia').join(', ')}</>
+                                      )}
                                     </p>
                                   </div>
                                   {datas.length > 0 ? (
@@ -5958,11 +5970,22 @@ export default function App() {
                                       const falta = !!registro && !registro.presente;
                                       const caixaAberta = faltaEmEdicao?.agendamentoId === item.id && faltaEmEdicao?.dataIso === dataEscolhida;
                                       const situacao = presente ? 'Presente' : falta ? 'Falta' : 'Ainda não marcado';
+                                      const temAulaNaData = !modoInstrumento || (datasPorDia.get(diaDoAgendamento(item) || 'sem-dia') || []).includes(dataEscolhida);
+                                      const diaHorario = `${diaDoAgendamento(item) || 'Dia não definido'} · ${item.horarioLabel || item.horario || 'horário a combinar'}`;
+                                      if (!temAulaNaData) {
+                                        return (
+                                          <div key={item.id} className="px-3 py-2.5 bg-slate-50/60">
+                                            <p className="font-bold text-slate-400 text-sm truncate">{item.nome}</p>
+                                            <p className="text-[11px] text-slate-400">{diaHorario} · sem aula nesta data</p>
+                                          </div>
+                                        );
+                                      }
                                       return (
                                         <div key={item.id} className="px-3 py-2.5 hover:bg-slate-50 transition">
                                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                             <div className="min-w-0">
                                               <p className="font-bold text-slate-800 text-sm truncate">{item.nome}</p>
+                                              {modoInstrumento && <p className="text-[11px] text-slate-500">{diaHorario}</p>}
                                               <p className={`text-[11px] ${presente ? 'text-emerald-700 font-semibold' : falta ? 'text-red-600 font-semibold' : 'text-slate-400'}`}>
                                                 {situacao}
                                                 {falta && registro?.automatico && <span className="text-amber-600"> · automático (15 min sem chamada)</span>}
