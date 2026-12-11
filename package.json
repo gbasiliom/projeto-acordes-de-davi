@@ -2,14 +2,17 @@
   "name": "acordes-de-davi",
   "version": "1.0.0",
   "scripts": {
-    "build": "vite build"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test regras.test.mjs"
   },
   "dependencies": {
     "firebase": "^10.5.0",
     "firebase-admin": "^12.1.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
-    "lucide-react": "latest",
+    "lucide-react": "^1.90.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

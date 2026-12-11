@@ -44,7 +44,11 @@ const COLECOES = [
   'presencas',
   'avaliacoes',
   'configuracoes',
-  'contadores'
+  'contadores',
+  'instrumentos',
+  'despesas',
+  'metas',
+  'cobrancas'
 ];
 
 async function exportarColecao(db, nome) {
