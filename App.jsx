@@ -5664,95 +5664,91 @@ export default function App() {
                                 </div>
 
                                 {dataEscolhida && (
-                                  <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
-                                      <thead>
-                                        <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase bg-slate-50">
-                                          <th className="p-2">Aluno</th>
-                                          <th className="p-2 text-center">Presença em {formatarDataCalendario(dataEscolhida)}</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-slate-100 text-sm">
-                                        {alunosDaTurma.map((item) => {
-                                          const registro = presencaNaData(item.id, dataEscolhida);
-                                          const presente = !!registro?.presente;
-                                          const falta = !!registro && !registro.presente;
-                                          const caixaAberta = faltaEmEdicao?.agendamentoId === item.id && faltaEmEdicao?.dataIso === dataEscolhida;
-                                          return (
-                                            <tr key={item.id} className="hover:bg-slate-50 transition">
-                                              <td className="p-2 font-bold text-slate-800">{item.nome}</td>
-                                              <td className="p-2 text-center">
-                                                {caixaAberta ? (
-                                                  <div className="flex flex-col items-stretch gap-1.5 max-w-xs mx-auto text-left">
-                                                    <textarea
-                                                      value={faltaEmEdicao.justificativa}
-                                                      onChange={(e) => setFaltaEmEdicao({ ...faltaEmEdicao, justificativa: e.target.value })}
-                                                      placeholder="Justificativa (opcional)"
-                                                      rows={2}
-                                                      className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
-                                                    />
-                                                    <div className="flex gap-2 justify-end">
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => setFaltaEmEdicao(null)}
-                                                        className="text-slate-500 hover:text-slate-700 text-xs font-semibold px-2 py-1"
-                                                      >
-                                                        Cancelar
-                                                      </button>
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => { marcarFaltaData(item, dataEscolhida, faltaEmEdicao.justificativa, false); setFaltaEmEdicao(null); }}
-                                                        className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1 rounded"
-                                                      >
-                                                        Confirmar falta
-                                                      </button>
-                                                    </div>
-                                                  </div>
-                                                ) : (
-                                                  <div className="flex flex-col items-center gap-1">
-                                                    <div className="flex items-center gap-1.5">
-                                                      <div className="inline-flex rounded-lg overflow-hidden border border-slate-200">
-                                                        <button
-                                                          onClick={() => marcarPresencaData(item, dataEscolhida)}
-                                                          className={`px-3 py-1.5 text-xs font-bold transition inline-flex items-center gap-1.5 ${presente ? 'bg-emerald-600 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'}`}
-                                                        >
-                                                          <CheckSquare className="w-3.5 h-3.5" /> Presente
-                                                        </button>
-                                                        <button
-                                                          onClick={() => setFaltaEmEdicao({ agendamentoId: item.id, dataIso: dataEscolhida, justificativa: registro?.justificativa || '' })}
-                                                          className={`px-3 py-1.5 text-xs font-bold transition inline-flex items-center gap-1.5 border-l border-slate-200 ${falta ? 'bg-red-600 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'}`}
-                                                        >
-                                                          <Square className="w-3.5 h-3.5" /> Falta
-                                                        </button>
-                                                      </div>
-                                                      {registro && (
-                                                        <button
-                                                          type="button"
-                                                          onClick={() => removerPresencaData(item.id, dataEscolhida)}
-                                                          title="Remover marcação (volta pro estado não marcado)"
-                                                          className="text-slate-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition"
-                                                        >
-                                                          <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                      )}
-                                                    </div>
-                                                    {!registro && (
-                                                      <span className="text-[10px] text-slate-400">Ainda não marcado</span>
-                                                    )}
-                                                    {falta && registro?.automatico && (
-                                                      <span className="text-[10px] text-amber-600 font-semibold">Marcado automático (15 min sem chamada)</span>
-                                                    )}
-                                                    {falta && registro?.justificativa && (
-                                                      <span className="text-[10px] text-slate-500 italic max-w-[12rem]">"{registro.justificativa}"</span>
-                                                    )}
-                                                  </div>
+                                  <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                                    <div className="hidden sm:flex items-center justify-between bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 uppercase">
+                                      <span>Aluno</span>
+                                      <span>Presença em {formatarDataCalendario(dataEscolhida)}</span>
+                                    </div>
+                                    {alunosDaTurma.map((item) => {
+                                      const registro = presencaNaData(item.id, dataEscolhida);
+                                      const presente = !!registro?.presente;
+                                      const falta = !!registro && !registro.presente;
+                                      const caixaAberta = faltaEmEdicao?.agendamentoId === item.id && faltaEmEdicao?.dataIso === dataEscolhida;
+                                      const situacao = presente ? 'Presente' : falta ? 'Falta' : 'Ainda não marcado';
+                                      return (
+                                        <div key={item.id} className="px-3 py-2.5 hover:bg-slate-50 transition">
+                                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                              <p className="font-bold text-slate-800 text-sm truncate">{item.nome}</p>
+                                              <p className={`text-[11px] ${presente ? 'text-emerald-700 font-semibold' : falta ? 'text-red-600 font-semibold' : 'text-slate-400'}`}>
+                                                {situacao}
+                                                {falta && registro?.automatico && <span className="text-amber-600"> · automático (15 min sem chamada)</span>}
+                                                {falta && registro?.justificativa && <span className="italic text-slate-500"> · "{registro.justificativa}"</span>}
+                                              </p>
+                                            </div>
+
+                                            {!caixaAberta && (
+                                              <div className="flex items-center gap-1.5 shrink-0">
+                                                <div className="inline-flex rounded-lg overflow-hidden border border-slate-200">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => marcarPresencaData(item, dataEscolhida)}
+                                                    className={`px-3 py-1.5 text-xs font-bold transition inline-flex items-center gap-1.5 ${presente ? 'bg-emerald-600 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'}`}
+                                                  >
+                                                    <CheckSquare className="w-3.5 h-3.5" /> Presente
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setFaltaEmEdicao({ agendamentoId: item.id, dataIso: dataEscolhida, justificativa: registro?.justificativa || '' })}
+                                                    className={`px-3 py-1.5 text-xs font-bold transition inline-flex items-center gap-1.5 border-l border-slate-200 ${falta ? 'bg-red-600 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'}`}
+                                                  >
+                                                    <Square className="w-3.5 h-3.5" /> Falta
+                                                  </button>
+                                                </div>
+                                                {registro && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => removerPresencaData(item.id, dataEscolhida)}
+                                                    title="Remover marcação (volta pro estado não marcado)"
+                                                    className="text-slate-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition"
+                                                  >
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                  </button>
                                                 )}
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {caixaAberta && (
+                                            <div className="mt-2 flex flex-col gap-1.5 max-w-sm">
+                                              <textarea
+                                                value={faltaEmEdicao.justificativa}
+                                                onChange={(e) => setFaltaEmEdicao({ ...faltaEmEdicao, justificativa: e.target.value })}
+                                                placeholder="Justificativa (opcional)"
+                                                rows={2}
+                                                className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                                              />
+                                              <div className="flex gap-2 justify-end">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setFaltaEmEdicao(null)}
+                                                  className="text-slate-500 hover:text-slate-700 text-xs font-semibold px-2 py-1"
+                                                >
+                                                  Cancelar
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => { marcarFaltaData(item, dataEscolhida, faltaEmEdicao.justificativa, false); setFaltaEmEdicao(null); }}
+                                                  className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1 rounded"
+                                                >
+                                                  Confirmar falta
+                                                </button>
+                                              </div>
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </div>
