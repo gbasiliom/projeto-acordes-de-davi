@@ -340,6 +340,13 @@ const diasEntreIso = (ancoraIso, iso) => Math.round((paraDataLocal(iso) - paraDa
 const somarDiasIso = (iso, n) => { const d = paraDataLocal(iso); d.setDate(d.getDate() + n); return paraISO(d); };
 const dataBrIso = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('pt-BR') : '—');
 
+// "2026-10" -> "11/2026" (mês seguinte, pra mostrar o próximo pagamento do pacote mensal).
+const proximoMesIso = (mesIso) => {
+  const [ano, mes] = mesIso.split('-').map(Number);
+  const d = new Date(ano, mes, 1);
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
 // Agrupa datas (yyyy-mm-dd, já ordenadas) em blocos de 15 dias a partir da 1ª.
 // Devolve [{ indice, inicio, fim, datas }] — só blocos com pelo menos uma data.
 const blocosDeQuinzena = (datasOrdenadas) => {
@@ -395,7 +402,8 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
           local,
           valor: n * regra.valorAula,
           periodo: `aulas ${k * n + 1} a ${(k + 1) * n}`,
-          vencimento: datas[(k + 1) * n - 1]
+          vencimento: datas[(k + 1) * n - 1],
+          proximo: `próxima cobrança na ${(k + 2) * n}ª aula (faltam ${Math.max(0, (k + 2) * n - datas.length)})`
         });
       }
     } else {
@@ -408,7 +416,8 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
           local,
           valor: b.datas.length * regra.valorAula,
           periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
-          vencimento: b.fim
+          vencimento: b.fim,
+          proximo: `quinzena que termina em ${dataBrIso(somarDiasIso(b.fim, 15))}`
         });
       });
     }
@@ -444,7 +453,8 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
           local: nome,
           valor: regra.valorMensal,
           periodo: `${mes.slice(5, 7)}/${mes.slice(0, 4)} · ${regra.aulasPorMes} aulas`,
-          vencimento: datasDoMes[regra.aulasPorMes - 1]
+          vencimento: datasDoMes[regra.aulasPorMes - 1],
+          proximo: `após a ${regra.aulasPorMes}ª aula de ${proximoMesIso(mes)}`
         });
       });
     } else {
@@ -457,7 +467,8 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
           local: nome,
           valor: b.datas.length * regra.valorAula,
           periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
-          vencimento: b.fim
+          vencimento: b.fim,
+          proximo: `quinzena que termina em ${dataBrIso(somarDiasIso(b.fim, 15))}`
         });
       });
     }
@@ -692,6 +703,9 @@ export default function App() {
   const [presencasCadastradas, setPresencasCadastradas] = useState([]);
   // Quais cobranças por chamada já foram marcadas como pagas (coleção "cobrancas", só admin).
   const [cobrancasPagas, setCobrancasPagas] = useState({});
+  // Pix (QR code) de uma cobrança por chamada: { id, qrCode, qrCodeBase64, valor }.
+  const [pixCobranca, setPixCobranca] = useState(null);
+  const [gerandoPixCobranca, setGerandoPixCobranca] = useState(null);
   const [avaliacoesCadastradas, setAvaliacoesCadastradas] = useState([]);
   const [materiaisCadastrados, setMateriaisCadastrados] = useState([]);
   const [datasSelecionadasPauta, setDatasSelecionadasPauta] = useState({});
@@ -3964,6 +3978,11 @@ export default function App() {
   }), [agendamentos, presencasCadastradas, cobrancasPagas]);
 
   const alternarCobrancaPaga = async (cobranca) => {
+    const valorTexto = `R$ ${cobranca.valor.toFixed(2)}`;
+    const pergunta = cobranca.pago
+      ? `Desfazer o pagamento de ${valorTexto} de ${cobranca.nome} (${cobranca.periodo})? A cobrança volta para "A pagar".`
+      : `Confirmar o pagamento de ${valorTexto} de ${cobranca.nome} (${cobranca.periodo})?`;
+    if (!window.confirm(pergunta)) return;
     try {
       await setDoc(doc(db, 'cobrancas', cobranca.id), {
         pago: !cobranca.pago,
@@ -3978,6 +3997,33 @@ export default function App() {
     } catch (err) {
       console.error('Erro ao marcar cobrança:', err);
       alert('Erro ao salvar a cobrança. Tente novamente.');
+    }
+  };
+
+  const gerarPixCobranca = async (cobranca) => {
+    setGerandoPixCobranca(cobranca.id);
+    setPixCobranca(null);
+    try {
+      const idToken = await usuario.getIdToken();
+      const resposta = await fetch('/api/mercadopago/criar-pix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          cobrancaId: cobranca.id,
+          valorCobranca: cobranca.valor,
+          nomeCobranca: cobranca.nome,
+          descricaoCobranca: `${cobranca.nome} · ${cobranca.periodo}`,
+          email: usuario.email
+        })
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados?.erro || 'Não foi possível gerar o Pix agora.');
+      setPixCobranca({ id: cobranca.id, qrCode: dados.qrCode || '', qrCodeBase64: dados.qrCodeBase64 || '', valor: cobranca.valor });
+    } catch (err) {
+      console.error('Erro ao gerar Pix da cobrança:', err);
+      alert(err.message || 'Não foi possível gerar o Pix agora. Tente novamente.');
+    } finally {
+      setGerandoPixCobranca(null);
     }
   };
 
@@ -6962,17 +7008,58 @@ export default function App() {
                       <p className="text-xs text-slate-500">
                         {c.tipo === 'individual' ? 'Individual' : 'Pacote'} · {c.local} · {c.periodo}
                       </p>
+                      {c.pago && c.proximo && (
+                        <p className="text-xs font-semibold text-green-700 mt-0.5">Próximo pagamento: {c.proximo}</p>
+                      )}
                     </div>
                     <div className="text-right shrink-0 space-y-1">
                       <p className="text-sm font-bold text-slate-800">R$ {c.valor.toFixed(2)}</p>
                       <p className="text-[10px] text-slate-400">Gerada em {dataBrIso(c.vencimento)}</p>
+                      {!c.pago && (
+                        <button
+                          onClick={() => gerarPixCobranca(c)}
+                          disabled={gerandoPixCobranca !== null}
+                          className="block w-full text-[11px] font-bold px-2.5 py-1 rounded-lg transition text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          {gerandoPixCobranca === c.id ? 'Gerando...' : 'Gerar Pix (QR)'}
+                        </button>
+                      )}
                       <button
                         onClick={() => alternarCobrancaPaga(c)}
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg transition ${c.pago ? 'text-slate-600 bg-white border border-slate-300 hover:bg-slate-100' : 'text-white bg-emerald-600 hover:bg-emerald-700'}`}
+                        className={`block w-full text-[11px] font-bold px-2.5 py-1 rounded-lg transition ${c.pago ? 'text-slate-600 bg-white border border-slate-300 hover:bg-slate-100' : 'text-white bg-emerald-600 hover:bg-emerald-700'}`}
                       >
                         {c.pago ? 'Desfazer pagamento' : 'Marcar como pago'}
                       </button>
                     </div>
+                    {pixCobranca?.id === c.id && (
+                      <div className="w-full basis-full mt-2 p-3 rounded-lg bg-white border border-emerald-200 space-y-2">
+                        <p className="text-xs font-bold text-emerald-800">Pix de {formatarBRL(pixCobranca.valor)} · a baixa é automática quando pago</p>
+                        <div className="flex flex-col sm:flex-row gap-3 items-center">
+                          {pixCobranca.qrCodeBase64 && (
+                            <img src={`data:image/png;base64,${pixCobranca.qrCodeBase64}`} alt="QR Code Pix" className="w-40 h-40" />
+                          )}
+                          <div className="flex-1 min-w-0 space-y-2 w-full">
+                            <textarea readOnly value={pixCobranca.qrCode} rows={3} className="w-full px-2 py-1 border border-slate-300 rounded text-[10px] font-mono" />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => navigator.clipboard.writeText(pixCobranca.qrCode || '')}
+                                className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+                              >
+                                Copiar código
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPixCobranca(null)}
+                                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg text-slate-600 hover:bg-slate-100"
+                              >
+                                Fechar
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
                 return (
@@ -6995,10 +7082,10 @@ export default function App() {
                       <div className="space-y-2">{aPagar.map(linhaCobranca)}</div>
                     )}
                     {pagas.length > 0 && (
-                      <details className="text-xs">
-                        <summary className="cursor-pointer font-semibold text-slate-600">Cobranças pagas ({pagas.length})</summary>
-                        <div className="space-y-2 mt-2">{pagas.map(linhaCobranca)}</div>
-                      </details>
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-green-700">Pagas · próximo pagamento ({pagas.length})</p>
+                        {pagas.map(linhaCobranca)}
+                      </div>
                     )}
                   </>
                 );

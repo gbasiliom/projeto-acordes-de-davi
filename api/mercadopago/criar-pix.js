@@ -39,9 +39,9 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { agendamentoId, igrejaId, email } = req.body || {};
-    if (!agendamentoId && !igrejaId) {
-      res.status(400).json({ erro: 'agendamentoId ou igrejaId é obrigatório.' });
+    const { agendamentoId, igrejaId, cobrancaId, valorCobranca, descricaoCobranca, nomeCobranca, email } = req.body || {};
+    if (!agendamentoId && !igrejaId && !cobrancaId) {
+      res.status(400).json({ erro: 'agendamentoId, igrejaId ou cobrancaId é obrigatório.' });
       return;
     }
 
@@ -67,7 +67,36 @@ module.exports = async (req, res) => {
 
     let valor, descricao, externalReference, payerEmail, primeiroNome, sobrenome, refParaSalvar;
 
-    if (igrejaId) {
+    if (cobrancaId) {
+      // Cobrança por chamada (Financeiro > "Cobranças por chamada"). Só o admin gera.
+      if (decoded.email !== ADMIN_EMAIL) {
+        res.status(403).json({ erro: 'Só a coordenação pode gerar o Pix de uma cobrança.' });
+        return;
+      }
+      if (!/^[A-Za-z0-9_-]{3,160}$/.test(String(cobrancaId))) {
+        res.status(400).json({ erro: 'Identificador de cobrança inválido.' });
+        return;
+      }
+      valor = Math.round(Number(valorCobranca) * 100) / 100;
+      if (!valor || valor <= 0 || valor > 100000) {
+        res.status(400).json({ erro: 'Valor da cobrança inválido.' });
+        return;
+      }
+      const cobrancaRef = db.collection('cobrancas').doc(String(cobrancaId));
+      const snapCobranca = await cobrancaRef.get();
+      if (snapCobranca.exists && snapCobranca.data().pago) {
+        res.status(400).json({ erro: 'Essa cobrança já está marcada como paga.' });
+        return;
+      }
+      const textoDescricao = String(descricaoCobranca || 'Aulas de música').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const partesNome = String(nomeCobranca || 'Aluno').replace(/\s+/g, ' ').trim().split(' ');
+      primeiroNome = partesNome[0] || 'Aluno';
+      sobrenome = partesNome.slice(1).join(' ') || 'Acordes de Davi';
+      descricao = `Projeto Acordes de Davi — ${textoDescricao}`.slice(0, 200);
+      externalReference = `cobranca:${cobrancaId}`;
+      payerEmail = email || `${decoded.uid}@admin.acordesdedavi.app`;
+      refParaSalvar = cobrancaRef;
+    } else if (igrejaId) {
       const igrejaRef = db.collection('igrejas').doc(igrejaId);
       const snap = await igrejaRef.get();
       if (!snap.exists) {

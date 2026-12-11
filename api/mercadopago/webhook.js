@@ -102,9 +102,13 @@ async function handler(req, res) {
     // external_reference é o id de um agendamento normal (comportamento de sempre).
     const referencia = String(pagamento.external_reference);
     const ehIgreja = referencia.startsWith('igreja:');
-    const docRef = ehIgreja
-      ? db.collection('igrejas').doc(referencia.slice('igreja:'.length))
-      : db.collection('agendamentos').doc(referencia);
+    // "cobranca:<id>" -> cobrança por chamada (Financeiro). Não gera recibo automático.
+    const ehCobranca = referencia.startsWith('cobranca:');
+    const docRef = ehCobranca
+      ? db.collection('cobrancas').doc(referencia.slice('cobranca:'.length))
+      : ehIgreja
+        ? db.collection('igrejas').doc(referencia.slice('igreja:'.length))
+        : db.collection('agendamentos').doc(referencia);
 
     if (pagamento.status === 'approved') {
       const dadosAtualizados = {
@@ -115,6 +119,10 @@ async function handler(req, res) {
         valorPago: pagamento.transaction_amount
       };
       await docRef.set(dadosAtualizados, { merge: true });
+      if (ehCobranca) {
+        res.status(200).end();
+        return;
+      }
 
       // Dispara o recibo automaticamente — zero clique, ninguém precisa fazer nada.
       // Roda depois de já ter confirmado o pagamento no Firestore, e nunca deixa um
