@@ -315,6 +315,157 @@ const VALOR_AULA_POR_POLO = {
 // têm valor de pacote definido — ou um polo novo criado pela tela) cai aqui.
 const VALOR_AULA_INDIVIDUAL_PADRAO = 25;
 
+// --- Cobranças por chamada (regras combinadas por polo) ---
+// Cada polo tem uma regra fixa. A cobrança nasce das presenças marcadas na chamada
+// (presente = true). Falta não gera cobrança.
+//   • matafria (individual): R$ 30 por aula; a cobrança do aluno aparece ao marcar a
+//     5ª presença dele e a cada 5 presenças seguintes (5 × R$ 30 = R$ 150).
+//   • saoluiz (individual): R$ 50 por aula; cobrança por quinzena — as presenças do aluno
+//     são agrupadas em blocos de 15 dias a partir da 1ª presença dele. O bloco aparece
+//     quando termina.
+//   • penhadococo (pacote, Igreja Tabernáculo): R$ 600 por mês, 4 aulas por mês. A
+//     cobrança aparece quando a 4ª aula do mês é marcada no polo (conta aulas distintas
+//     por data, não por aluno).
+//   • agualimpa (pacote, Água Limpa): R$ 200 por aula; cobrança por quinzena — cada aula
+//     do polo com presença vale R$ 200 e aparece quando a quinzena termina.
+const REGRAS_COBRANCA = {
+  matafria: { modelo: 'individual_aulas', valorAula: 30, aulasPorCobranca: 5 },
+  saoluiz: { modelo: 'individual_quinzena', valorAula: 50 },
+  penhadococo: { modelo: 'pacote_mensal', valorMensal: 600, aulasPorMes: 4 },
+  agualimpa: { modelo: 'pacote_quinzena', valorAula: 200 }
+};
+
+const DIA_MS = 86400000;
+const diasEntreIso = (ancoraIso, iso) => Math.round((paraDataLocal(iso) - paraDataLocal(ancoraIso)) / DIA_MS);
+const somarDiasIso = (iso, n) => { const d = paraDataLocal(iso); d.setDate(d.getDate() + n); return paraISO(d); };
+const dataBrIso = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('pt-BR') : '—');
+
+// Agrupa datas (yyyy-mm-dd, já ordenadas) em blocos de 15 dias a partir da 1ª.
+// Devolve [{ indice, inicio, fim, datas }] — só blocos com pelo menos uma data.
+const blocosDeQuinzena = (datasOrdenadas) => {
+  if (datasOrdenadas.length === 0) return [];
+  const ancora = datasOrdenadas[0];
+  const mapa = new Map();
+  datasOrdenadas.forEach((d) => {
+    const indice = Math.floor(diasEntreIso(ancora, d) / 15);
+    if (!mapa.has(indice)) mapa.set(indice, []);
+    mapa.get(indice).push(d);
+  });
+  return Array.from(mapa.entries()).map(([indice, datas]) => ({
+    indice,
+    inicio: somarDiasIso(ancora, indice * 15),
+    fim: somarDiasIso(ancora, indice * 15 + 14),
+    datas
+  }));
+};
+
+// Lista de cobranças derivada das presenças. pagas = { [idDaCobranca]: true } vindo da
+// coleção "cobrancas". nomePolo(localId) devolve o nome do polo pra exibir.
+const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo }) => {
+  const lista = [];
+  const adicionar = (c) => lista.push({ ...c, pago: !!pagas[c.id] });
+  const hoje = paraISO(new Date());
+  const agPorId = new Map(agendamentos.map((a) => [a.id, a]));
+  const presentes = presencas.filter((p) => p.presente === true && p.data && REGRAS_COBRANCA[p.local]);
+
+  // ---- Individual: por aluno ----
+  const porAluno = new Map();
+  presentes
+    .filter((p) => REGRAS_COBRANCA[p.local].modelo.startsWith('individual'))
+    .forEach((p) => {
+      if (!porAluno.has(p.agendamentoId)) porAluno.set(p.agendamentoId, new Set());
+      porAluno.get(p.agendamentoId).add(p.data);
+    });
+
+  porAluno.forEach((setDatas, agId) => {
+    const ag = agPorId.get(agId);
+    if (!ag) return;
+    const regra = REGRAS_COBRANCA[ag.local];
+    const datas = Array.from(setDatas).sort();
+    const nome = ag.nome || '(sem nome)';
+    const local = nomePolo(ag.local);
+
+    if (regra.modelo === 'individual_aulas') {
+      const n = regra.aulasPorCobranca;
+      for (let k = 0; (k + 1) * n <= datas.length; k++) {
+        adicionar({
+          id: `ind_${agId}_${k + 1}`,
+          tipo: 'individual',
+          nome,
+          local,
+          valor: n * regra.valorAula,
+          periodo: `aulas ${k * n + 1} a ${(k + 1) * n}`,
+          vencimento: datas[(k + 1) * n - 1]
+        });
+      }
+    } else {
+      blocosDeQuinzena(datas).forEach((b) => {
+        if (hoje < b.fim) return;
+        adicionar({
+          id: `qz_${agId}_${b.indice}`,
+          tipo: 'individual',
+          nome,
+          local,
+          valor: b.datas.length * regra.valorAula,
+          periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
+          vencimento: b.fim
+        });
+      });
+    }
+  });
+
+  // ---- Pacote: por polo (aulas distintas por data) ----
+  const datasPorPolo = new Map();
+  presentes
+    .filter((p) => REGRAS_COBRANCA[p.local].modelo.startsWith('pacote'))
+    .forEach((p) => {
+      if (!datasPorPolo.has(p.local)) datasPorPolo.set(p.local, new Set());
+      datasPorPolo.get(p.local).add(p.data);
+    });
+
+  datasPorPolo.forEach((setDatas, localId) => {
+    const regra = REGRAS_COBRANCA[localId];
+    const datas = Array.from(setDatas).sort();
+    const nome = nomePolo(localId);
+
+    if (regra.modelo === 'pacote_mensal') {
+      const porMes = new Map();
+      datas.forEach((d) => {
+        const mes = d.slice(0, 7);
+        if (!porMes.has(mes)) porMes.set(mes, []);
+        porMes.get(mes).push(d);
+      });
+      porMes.forEach((datasDoMes, mes) => {
+        if (datasDoMes.length < regra.aulasPorMes) return;
+        adicionar({
+          id: `pm_${localId}_${mes}`,
+          tipo: 'pacote',
+          nome,
+          local: nome,
+          valor: regra.valorMensal,
+          periodo: `${mes.slice(5, 7)}/${mes.slice(0, 4)} · ${regra.aulasPorMes} aulas`,
+          vencimento: datasDoMes[regra.aulasPorMes - 1]
+        });
+      });
+    } else {
+      blocosDeQuinzena(datas).forEach((b) => {
+        if (hoje < b.fim) return;
+        adicionar({
+          id: `pq_${localId}_${b.indice}`,
+          tipo: 'pacote',
+          nome,
+          local: nome,
+          valor: b.datas.length * regra.valorAula,
+          periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
+          vencimento: b.fim
+        });
+      });
+    }
+  });
+
+  return lista.sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || '') || (a.nome || '').localeCompare(b.nome || ''));
+};
+
 // Sugere o valor do recibo: individual = valor da aula (por polo) x quantidade de aulas;
 // pacote = valor fechado do polo (com fallback pro valor padrão de outros polos).
 const valorSugeridoRecibo = (item, polo, quantidadeAulas = 1) => {
@@ -539,6 +690,8 @@ export default function App() {
   // dentro do cadastro do aluno) e materiais/vídeos de estudo (aba Materiais) —
   // as três coleções novas do Firestore pedidas junto com o Portal do Aluno.
   const [presencasCadastradas, setPresencasCadastradas] = useState([]);
+  // Quais cobranças por chamada já foram marcadas como pagas (coleção "cobrancas", só admin).
+  const [cobrancasPagas, setCobrancasPagas] = useState({});
   const [avaliacoesCadastradas, setAvaliacoesCadastradas] = useState([]);
   const [materiaisCadastrados, setMateriaisCadastrados] = useState([]);
   const [datasSelecionadasPauta, setDatasSelecionadasPauta] = useState({});
@@ -786,6 +939,7 @@ export default function App() {
       setLoading(false);
       setAgendamentos([]);
       setPresencasCadastradas([]);
+      setCobrancasPagas({});
       setAvaliacoesCadastradas([]);
       return;
     }
@@ -838,6 +992,16 @@ export default function App() {
       console.error("Erro ao buscar presenças:", error);
     });
 
+    const unsubCobrancas = souAdmin
+      ? onSnapshot(collection(db, 'cobrancas'), (snapshot) => {
+          const mapa = {};
+          snapshot.docs.forEach((d) => { mapa[d.id] = !!d.data().pago; });
+          setCobrancasPagas(mapa);
+        }, (error) => {
+          console.error("Erro ao buscar cobranças:", error);
+        })
+      : null;
+
     const unsubAvaliacoes = onSnapshot(filtroAvaliacoes, (snapshot) => {
       setAvaliacoesCadastradas(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (error) => {
@@ -848,6 +1012,7 @@ export default function App() {
       unsubAgendamentos();
       unsubPresencas();
       unsubAvaliacoes();
+      if (unsubCobrancas) unsubCobrancas();
     };
   }, [usuario?.uid, souAdmin, souIgreja, minhaIgreja?.poloId]);
 
@@ -3789,6 +3954,33 @@ export default function App() {
     return { porPolo, totalVagas, totalLivres };
   }, [turmasCadastradas, vagasOcupadas]);
 
+  // Cobranças por chamada (Mata Fria, São Luís, Tabernáculo, Água Limpa) — derivadas das
+  // presenças marcadas. Ver REGRAS_COBRANCA.
+  const cobrancasPorChamada = useMemo(() => calcularCobrancasPorChamada({
+    agendamentos,
+    presencas: presencasCadastradas,
+    pagas: cobrancasPagas,
+    nomePolo: (localId) => LOCALIZACOES.find(l => l.id === localId)?.nome || localId
+  }), [agendamentos, presencasCadastradas, cobrancasPagas]);
+
+  const alternarCobrancaPaga = async (cobranca) => {
+    try {
+      await setDoc(doc(db, 'cobrancas', cobranca.id), {
+        pago: !cobranca.pago,
+        tipo: cobranca.tipo,
+        nome: cobranca.nome,
+        local: cobranca.local,
+        valor: cobranca.valor,
+        periodo: cobranca.periodo,
+        vencimento: cobranca.vencimento || null,
+        atualizadoEm: new Date().toISOString()
+      }, { merge: true });
+    } catch (err) {
+      console.error('Erro ao marcar cobrança:', err);
+      alert('Erro ao salvar a cobrança. Tente novamente.');
+    }
+  };
+
   // Relatório financeiro (aba "Financeiro") — cruza cada conta (aluno individual ou
   // igreja/pacote) com o vencimento calculado automaticamente (ver comentário grande
   // acima de calcularVencimentoPeriodico) e separa em Pago / Pendente / Atrasado / Sem
@@ -3800,7 +3992,7 @@ export default function App() {
 
     // Alunos individuais
     agendamentos
-      .filter(item => (item.tipoPagamento || 'pacote') === 'individual')
+      .filter(item => (item.tipoPagamento || 'pacote') === 'individual' && !REGRAS_COBRANCA[item.local])
       .forEach(item => {
         const polo = LOCALIZACOES.find(l => l.id === item.local);
         const valor = Number(item.valorCombinado) || 0;
@@ -3855,7 +4047,7 @@ export default function App() {
     // aluno individualmente).
     const polosComPacote = new Set(
       agendamentos
-        .filter(item => (item.tipoPagamento || 'pacote') !== 'individual')
+        .filter(item => (item.tipoPagamento || 'pacote') !== 'individual' && !REGRAS_COBRANCA[item.local])
         .map(item => item.local)
     );
 
@@ -6720,8 +6912,8 @@ export default function App() {
                 <TrendingUp className="w-6 h-6 text-emerald-600" /> Relatório Financeiro
               </h2>
               <p className="text-xs text-slate-500">
-                Vencimento calculado sozinho: a cada 14 dias (quinzena) pro pacote/igreja e pro individual de São
-                Luiz/Chalé, a cada 5 aulas pro individual de Mata Fria/Penha do Côco — sem precisar digitar nenhuma data.
+                Mata Fria, São Luís, Tabernáculo e Água Limpa agora têm a seção "Cobranças por chamada" abaixo. Os outros
+                polos (Chalé) seguem com vencimento calculado sozinho: a cada 14 dias (quinzena) — sem precisar digitar nenhuma data.
                 Antes do vencimento chegar é "Pendente" (pagamento previsto); depois que chega/passa sem ter sido marcado
                 como pago, vira "Atrasado". Quem já está marcado como pago aparece em "Em dia" já mostrando a PRÓXIMA data
                 de pagamento (o ciclo seguinte), do mesmo jeito pra todos os polos.
@@ -6749,6 +6941,68 @@ export default function App() {
                   <p className="text-[10px] text-slate-500">falta config.</p>
                 </div>
               </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-emerald-800">Cobranças por chamada</h3>
+                <p className="text-xs text-slate-500">
+                  Geradas sozinhas pelas presenças marcadas na chamada. Mata Fria: R$ 30/aula, cobra ao marcar a 5ª aula.
+                  São Luís: R$ 50/aula, por quinzena. Tabernáculo: R$ 600/mês, cobra na 4ª aula do mês. Água Limpa: R$ 200/aula, por quinzena.
+                </p>
+              </div>
+              {(() => {
+                const aPagar = cobrancasPorChamada.filter(c => !c.pago);
+                const pagas = cobrancasPorChamada.filter(c => c.pago);
+                const soma = (lista) => lista.reduce((total, c) => total + c.valor, 0);
+                const linhaCobranca = (c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800 truncate">{c.nome}</p>
+                      <p className="text-xs text-slate-500">
+                        {c.tipo === 'individual' ? 'Individual' : 'Pacote'} · {c.local} · {c.periodo}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 space-y-1">
+                      <p className="text-sm font-bold text-slate-800">R$ {c.valor.toFixed(2)}</p>
+                      <p className="text-[10px] text-slate-400">Gerada em {dataBrIso(c.vencimento)}</p>
+                      <button
+                        onClick={() => alternarCobrancaPaga(c)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg transition ${c.pago ? 'text-slate-600 bg-white border border-slate-300 hover:bg-slate-100' : 'text-white bg-emerald-600 hover:bg-emerald-700'}`}
+                      >
+                        {c.pago ? 'Desfazer pagamento' : 'Marcar como pago'}
+                      </button>
+                    </div>
+                  </div>
+                );
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center">
+                        <p className="text-[10px] font-bold text-amber-700 uppercase">A pagar</p>
+                        <p className="text-lg font-bold text-amber-800">{aPagar.length}</p>
+                        <p className="text-[10px] text-amber-700">R$ {soma(aPagar).toFixed(2)}</p>
+                      </div>
+                      <div className="bg-green-50 border border-green-200 rounded-xl p-3 text-center">
+                        <p className="text-[10px] font-bold text-green-700 uppercase">Pagas</p>
+                        <p className="text-lg font-bold text-green-800">{pagas.length}</p>
+                        <p className="text-[10px] text-green-700">R$ {soma(pagas).toFixed(2)}</p>
+                      </div>
+                    </div>
+                    {aPagar.length === 0 ? (
+                      <p className="text-xs text-slate-400">Nenhuma cobrança a pagar no momento.</p>
+                    ) : (
+                      <div className="space-y-2">{aPagar.map(linhaCobranca)}</div>
+                    )}
+                    {pagas.length > 0 && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer font-semibold text-slate-600">Cobranças pagas ({pagas.length})</summary>
+                        <div className="space-y-2 mt-2">{pagas.map(linhaCobranca)}</div>
+                      </details>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             {[
