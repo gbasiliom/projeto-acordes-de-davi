@@ -467,13 +467,6 @@ export default function App() {
       console.error("Erro ao buscar instrumentos:", error);
     });
 
-    // Lista de igrejas cadastradas (mantenedoras de pacote) — pública pra leitura,
-    // só o admin pode criar/editar/remover (mesma regra de polos/turmas).
-    const unsubIgrejas = onSnapshot(collection(db, 'igrejas'), (snapshot) => {
-      setIgrejasCadastradas(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
-    }, (error) => {
-      console.error("Erro ao buscar igrejas:", error);
-    });
 
     // Materiais/vídeos de estudo — pública pra leitura (qualquer aluno logado vê a lista).
     const unsubMateriais = onSnapshot(collection(db, 'materiais'), (snapshot) => {
@@ -482,8 +475,38 @@ export default function App() {
       console.error("Erro ao buscar materiais:", error);
     });
 
-    // Dados do proprietário/emissor (nome, CPF, endereço) que aparecem no recibo —
-    // documento único, precisa de login (qualquer papel) pra ler, só o admin edita.
+
+    return () => {
+      unsubAuth();
+      unsubVagas();
+      unsubTurmas();
+      unsubPolos();
+      unsubInstrumentos();
+      unsubMateriais();
+    };
+  }, []);
+
+  // Igrejas e dados do proprietário NÃO são públicos: a regra do Firestore só libera
+  // igrejas pro admin (todas) ou pra própria igreja (uid dela), e os dados do
+  // proprietário (nome, CPF, endereço do recibo) só pra quem está logado de verdade
+  // (não vale o login anônimo que o app cria pra visitante). Por isso essas duas
+  // buscas rodam depois que o login resolve, e de novo quando o login muda — igual
+  // agendamentos/presenças/avaliações, logo abaixo.
+  useEffect(() => {
+    if (!usuario) {
+      setIgrejasCadastradas([]);
+      setDadosProprietario({ nome: '', cpf: '', endereco: '' });
+      setProprietarioCarregado(false);
+      return;
+    }
+    const filtroIgrejas = souAdmin
+      ? collection(db, 'igrejas')
+      : query(collection(db, 'igrejas'), where('uid', '==', usuario.uid));
+    const unsubIgrejas = onSnapshot(filtroIgrejas, (snapshot) => {
+      setIgrejasCadastradas(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => {
+      console.error("Erro ao buscar igrejas:", error);
+    });
     const unsubProprietario = onSnapshot(doc(db, 'configuracoes', 'proprietario'), (snap) => {
       if (snap.exists()) {
         const dados = snap.data();
@@ -494,18 +517,8 @@ export default function App() {
       console.error("Erro ao buscar dados do proprietário:", error);
       setProprietarioCarregado(true);
     });
-
-    return () => {
-      unsubAuth();
-      unsubVagas();
-      unsubTurmas();
-      unsubPolos();
-      unsubInstrumentos();
-      unsubIgrejas();
-      unsubMateriais();
-      unsubProprietario();
-    };
-  }, []);
+    return () => { unsubIgrejas(); unsubProprietario(); };
+  }, [usuario?.uid, souAdmin]);
 
   // Agendamentos, presenças e avaliações dependem de QUEM está pedindo (a regra do
   // Firestore só libera pra dono do registro, pra igreja do polo, ou pro admin) — por

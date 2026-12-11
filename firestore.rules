@@ -2,13 +2,29 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Quem é a coordenação (admin).
+    function souAdmin() {
+      return request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
+    }
+    // Login de verdade (aluno, igreja ou admin) — NÃO vale o login anônimo que o
+    // app cria sozinho pra qualquer visitante.
+    function logadoDeVerdade() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     // Coleção pública: só diz "esse horário está ocupado", sem nenhum dado do aluno.
     // Qualquer visitante (até anônimo) pode ler, pra saber quais vagas já foram pegas.
     // Só o admin pode apagar uma vaga (quando exclui o cadastro de alguém, o horário
     // é liberado); ninguém pode alterar uma vaga já criada.
     match /vagas/{vagaId} {
       allow read: if true;
-      allow create: if request.auth != null;
+      // Só conta de verdade reserva vaga (o cadastro cria a conta antes de reservar),
+      // e a vaga só guarda o marcador "ocupado" — nada além disso.
+      allow create: if logadoDeVerdade()
+        && request.resource.data.keys().hasOnly(['ocupado'])
+        && request.resource.data.ocupado == true;
       allow delete: if request.auth != null
         && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
       allow update: if false;
@@ -21,7 +37,14 @@ service cloud.firestore {
     // api/igrejas/criar-acesso.js quem grava isso, quando você cria/redefine o
     // acesso da igreja na aba Igrejas).
     match /agendamentos/{agendamentoId} {
-      allow create: if request.auth != null;
+      // Admin cria pra qualquer aluno (adicionar horário, restaurar backup). Aluno só
+      // cria o próprio cadastro, já nascendo como não pago e sem valor combinado nem
+      // número de recibo — isso quem define é a coordenação/servidor.
+      allow create: if souAdmin()
+        || (logadoDeVerdade()
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.pago == false
+            && !request.resource.data.keys().hasAny(['valorCombinado', 'numeroRecibo']));
       allow read: if request.auth != null
         && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || resource.data.uid == request.auth.uid
@@ -61,7 +84,10 @@ service cloud.firestore {
     }
 
     match /igrejas/{igrejaId} {
-      allow read: if true;
+      // NÃO é pública: guarda telefone, e-mail, valor combinado e status de pagamento.
+      // Admin lê todas; a igreja lê só o próprio cadastro.
+      allow read: if souAdmin()
+        || (logadoDeVerdade() && resource.data.uid == request.auth.uid);
       allow create, delete: if request.auth != null
         && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
       // Mesma lógica do "agendamentos" acima: a PRÓPRIA igreja (bate o poloId salvo
@@ -80,7 +106,16 @@ service cloud.firestore {
 
     // Contador central do número de controle dos recibos.
     match /contadores/{contadorId} {
-      allow read, write: if request.auth != null;
+      // Só quem está logado de verdade usa o contador (gerando o próprio recibo), e
+      // ele só anda de 1 em 1 — ninguém zera, pula número ou apaga o contador.
+      allow read: if logadoDeVerdade();
+      allow create: if logadoDeVerdade()
+        && request.resource.data.keys().hasOnly(['ultimoNumero'])
+        && request.resource.data.ultimoNumero == 1;
+      allow update: if logadoDeVerdade()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimoNumero'])
+        && request.resource.data.ultimoNumero == resource.data.ultimoNumero + 1;
+      allow delete: if false;
     }
 
     // Materiais e vídeos de estudo (aba Materiais).
@@ -114,7 +149,9 @@ service cloud.firestore {
 
     // Configurações (aba Configurações) — dados do proprietário/emissor do recibo.
     match /configuracoes/{configId} {
-      allow read: if request.auth != null;
+      // Nome, CPF e endereço do emissor: só pra quem está logado de verdade (aluno,
+      // igreja ou admin gerando recibo) — visitante anônimo não lê.
+      allow read: if logadoDeVerdade();
       allow create, update, delete: if request.auth != null
         && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }

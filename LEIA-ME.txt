@@ -1,0 +1,17 @@
+Cobranças por chamada + Pix (QR code) + próximo pagamento
+
+Substitua estes 3 arquivos no projeto (mesmos caminhos):
+  App.jsx
+  api\mercadopago\criar-pix.js
+  api\mercadopago\webhook.js
+
+Depois: git add App.jsx api/mercadopago/criar-pix.js api/mercadopago/webhook.js
+        git commit -m "Cobrancas por chamada com Pix e proximo pagamento"
+        git push
+
+O que mudou:
+- Financeiro > "Cobranças por chamada": "Marcar como pago" pede confirmação e a cobrança
+  passa para "Pagas · próximo pagamento" (mostra quando é a próxima cobrança).
+- "Gerar Pix (QR)" em cada cobrança a pagar: mostra o QR code e o copia e cola.
+  Quando o aluno/igreja paga, o webhook marca a cobrança como paga sozinho.
+- Só a coordenação consegue gerar o Pix de uma cobrança.
