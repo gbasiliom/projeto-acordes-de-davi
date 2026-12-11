@@ -3973,6 +3973,59 @@ export default function App() {
     return { porPolo, totalVagas, totalLivres };
   }, [turmasCadastradas, vagasOcupadas]);
 
+  // Conferência das vagas com os cadastros reais, polo por polo:
+  //  • liberar: vaga marcada como ocupada, mas nenhum aluno está nela (vaga "fantasma").
+  //  • ocupar: aluno cadastrado num horário que não está marcado como ocupado.
+  //  • duplicadas: dois cadastros no mesmo horário (só aviso — você decide qual manter).
+  const diagnosticoVagas = useMemo(() => {
+    if (!souAdmin) return { liberar: [], ocupar: [], duplicadas: [] };
+    const ocupadasSet = new Set(vagasOcupadas);
+    const alunosPorSlot = new Map();
+    agendamentos.forEach((a) => {
+      if (!a.slotId) return;
+      if (!alunosPorSlot.has(a.slotId)) alunosPorSlot.set(a.slotId, []);
+      alunosPorSlot.get(a.slotId).push(a);
+    });
+    const nomePolo = (localId) => LOCALIZACOES.find((p) => p.id === localId)?.nome || localId || 'Sem polo';
+    const descreverSlot = (a) => `${a.instrumento || ''} · ${diaDoAgendamento(a) || 'dia não definido'} · ${a.horarioLabel || a.horario || ''}`;
+
+    const liberar = vagasOcupadas
+      .filter((id) => !alunosPorSlot.has(id))
+      .map((id) => {
+        const localId = id.split('-')[1];
+        return { id, polo: nomePolo(localId), descricao: id.replace(/^vaga-/, '').replace(localId + '-', '') };
+      });
+
+    const ocupar = [];
+    const duplicadas = [];
+    alunosPorSlot.forEach((lista, slotId) => {
+      const primeiro = lista[0];
+      const info = { id: slotId, polo: nomePolo(primeiro.local), descricao: descreverSlot(primeiro), alunos: lista.map((x) => x.nome) };
+      if (!ocupadasSet.has(slotId)) ocupar.push(info);
+      if (lista.length > 1) duplicadas.push(info);
+    });
+    const porPolo = (a, b) => a.polo.localeCompare(b.polo) || a.descricao.localeCompare(b.descricao);
+    return { liberar: liberar.sort(porPolo), ocupar: ocupar.sort(porPolo), duplicadas: duplicadas.sort(porPolo) };
+  }, [agendamentos, vagasOcupadas, souAdmin]);
+
+  const corrigirVagas = async (lista, tipo) => {
+    if (lista.length === 0) return;
+    const pergunta = tipo === 'liberar'
+      ? `Liberar ${lista.length} vaga(s) que estão marcadas como ocupadas mas sem aluno?`
+      : `Marcar ${lista.length} vaga(s) como ocupadas (têm aluno, mas estavam livres)?`;
+    if (!window.confirm(pergunta)) return;
+    try {
+      await Promise.all(lista.map((v) => (
+        tipo === 'liberar'
+          ? deleteDoc(doc(db, 'vagas', v.id))
+          : setDoc(doc(db, 'vagas', v.id), { ocupado: true })
+      )));
+    } catch (err) {
+      console.error('Erro ao corrigir vagas:', err);
+      alert('Erro ao corrigir as vagas. Tente novamente.');
+    }
+  };
+
   // Cobranças por chamada (Mata Fria, São Luís, Tabernáculo, Água Limpa) — derivadas das
   // presenças marcadas. Ver REGRAS_COBRANCA.
   const cobrancasPorChamada = useMemo(() => calcularCobrancasPorChamada({
@@ -6861,6 +6914,79 @@ export default function App() {
 
         {abaAtiva === 'vagas' && (
           <div className="space-y-6 max-w-4xl mx-auto">
+            {souAdmin && (
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">Conferir vagas com os alunos</h3>
+                  <p className="text-xs text-slate-500">
+                    Compara cada horário marcado como ocupado com os cadastros reais de cada polo.
+                  </p>
+                </div>
+                {diagnosticoVagas.liberar.length === 0 && diagnosticoVagas.ocupar.length === 0 && diagnosticoVagas.duplicadas.length === 0 ? (
+                  <p className="text-xs text-emerald-700 font-semibold">Tudo certo: cada vaga ocupada tem um aluno, e cada aluno tem a vaga marcada.</p>
+                ) : (
+                  <>
+                    {diagnosticoVagas.liberar.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-amber-700 uppercase">Marcadas como ocupadas, mas sem aluno ({diagnosticoVagas.liberar.length})</p>
+                          <button
+                            onClick={() => corrigirVagas(diagnosticoVagas.liberar, 'liberar')}
+                            className="text-[11px] font-bold px-2.5 py-1 rounded-lg text-white bg-amber-600 hover:bg-amber-700 transition"
+                          >
+                            Liberar todas
+                          </button>
+                        </div>
+                        {diagnosticoVagas.liberar.map((v) => (
+                          <div key={v.id} className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-amber-200 bg-amber-50/50">
+                            <div className="min-w-0 text-xs">
+                              <p className="font-bold text-slate-800">{v.polo}</p>
+                              <p className="text-slate-500 truncate">{v.descricao}</p>
+                            </div>
+                            <button onClick={() => corrigirVagas([v], 'liberar')} className="text-[11px] font-bold px-2.5 py-1 rounded-lg text-amber-800 bg-white border border-amber-300 hover:bg-amber-100 shrink-0">Liberar</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {diagnosticoVagas.ocupar.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-emerald-700 uppercase">Com aluno, mas livres no sistema ({diagnosticoVagas.ocupar.length})</p>
+                          <button
+                            onClick={() => corrigirVagas(diagnosticoVagas.ocupar, 'ocupar')}
+                            className="text-[11px] font-bold px-2.5 py-1 rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 transition"
+                          >
+                            Ocupar todas
+                          </button>
+                        </div>
+                        {diagnosticoVagas.ocupar.map((v) => (
+                          <div key={v.id} className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50">
+                            <div className="min-w-0 text-xs">
+                              <p className="font-bold text-slate-800">{v.polo} · {v.alunos.join(', ')}</p>
+                              <p className="text-slate-500 truncate">{v.descricao}</p>
+                            </div>
+                            <button onClick={() => corrigirVagas([v], 'ocupar')} className="text-[11px] font-bold px-2.5 py-1 rounded-lg text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-100 shrink-0">Ocupar</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {diagnosticoVagas.duplicadas.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold text-red-700 uppercase">Dois alunos no mesmo horário ({diagnosticoVagas.duplicadas.length}) — confira na aba Gestão</p>
+                        {diagnosticoVagas.duplicadas.map((v) => (
+                          <div key={v.id} className="p-2.5 rounded-lg border border-red-200 bg-red-50/50 text-xs">
+                            <p className="font-bold text-slate-800">{v.polo} · {v.alunos.join(' e ')}</p>
+                            <p className="text-slate-500">{v.descricao}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-2 pb-4 border-b border-slate-100">
                 <div>
