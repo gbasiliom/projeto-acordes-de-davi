@@ -4,7 +4,7 @@
 // Agora o CSS é gerado na publicação e fica no próprio site, então o app
 // instalado abre offline com o visual completo.
 export default {
-  content: ['./index.html', './App.jsx', './main.jsx'],
+  content: ['./index.html', './App.jsx', './main.jsx', './componentes/**/*.jsx', './hooks/**/*.jsx'],
   theme: {
     extend: {},
   },

@@ -19,6 +19,32 @@ já carregados ficam no aparelho e a chamada sincroniza quando a internet volta)
 
 As regras de cobrança ficam em `regras.mjs` (com testes em `regras.test.mjs`).
 
+## Estrutura do código
+
+- `App.jsx` — composição da tela: coleções do Firestore (ouvintes em tempo
+  real), papel do usuário logado (admin/aluno/igreja), listas derivadas de
+  polos/instrumentos e a montagem das abas. O restante foi dividido (sem mudar
+  comportamento) nos itens abaixo.
+- `hooks/use*.js(x)` — estado e lógica por domínio: `useAutenticacao`,
+  `useConfiguracao` (proprietário/materiais/certificados/backup),
+  `useHorariosPolos` (turmas/polos/instrumentos/banda), `useVagas`,
+  `usePresencasAvaliacoes`, `useAlunos`, `useFinanceiro` (despesas/metas/
+  pagamentos/recibos/Pix), `useIgrejas`, `useRelatorios`, `useAcessoPortal`,
+  `useContatos` e `usePortal`.
+- `componentes/Aba*.jsx` — uma aba por arquivo (Painel, Gerenciar, Pauta,
+  Avaliações, Pagamentos, Certificados, Horários, Vagas, Banda, Financeiro,
+  Igrejas, Relatórios, Materiais, Configurações, Novo agendamento, logins e
+  portais do aluno/igreja); recebem dados e handlers por props.
+- `componentes/Cabecalho.jsx`, `ModalEdicaoAluno.jsx`,
+  `ModalAdicionarHorario.jsx`, `ModalAvaliacoesAluno.jsx`, `ModalRecibo.jsx` e
+  `CardPagamento.jsx` — cabeçalho/navegação, modais e card de pagamento.
+- `componentes/VinhetaAbertura.jsx` / `AvisoOffline.jsx` — vinheta e aviso offline.
+- `firebase.js` — inicialização do Firebase (Auth + Firestore com cache offline).
+- `pdf.js` — carregador do gerador de PDF (baixado só ao gerar um PDF).
+- `regras.mjs` / `constantes.mjs` / `utilitarios.mjs` — regras puras, constantes e
+  utilitários (formatação, CSV, contatos), com testes em `*.test.mjs`.
+- `api/` — funções serverless da Vercel.
+
 ## Perfis
 
 - **Administrador** — coordenação: alunos, horários, chamada, financeiro, igrejas.
@@ -35,7 +61,7 @@ Mercado Pago (Pix) e Resend (recibo por e-mail).
 
 ```bash
 npm ci
-npm test        # testes das regras de cobrança/calendário
+npm test        # testes das regras de cobrança/calendário e dos utilitários
 npm run dev     # desenvolvimento
 npm run build   # produção
 ```
