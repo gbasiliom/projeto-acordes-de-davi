@@ -2,7 +2,7 @@
 // na próxima vez que abrir o app — é o "botão de emergência" caso um dia isso precise
 // ser repetido (ex: depois de algum problema estranho que só resolve fechando e abrindo
 // o app várias vezes). Bati esse número pra v2 justamente por causa desse problema.
-const CACHE_NAME = 'acordes-de-davi-v2';
+const CACHE_NAME = 'acordes-de-davi-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -50,6 +50,12 @@ self.addEventListener('fetch', (event) => {
         // preferência, pra sempre priorizar a versão mais atual do site.
         const cached = await cache.match(request);
         if (cached) return cached;
+        // Navegação offline (abrir o app instalado sem internet): entrega a
+        // página inicial guardada, mesmo se o endereço pedido não estiver no cache.
+        if (request.mode === 'navigate') {
+          const inicial = await cache.match('/');
+          if (inicial) return inicial;
+        }
         throw err;
       }
     })
