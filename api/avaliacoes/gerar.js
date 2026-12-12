@@ -17,7 +17,7 @@
 // gratuita de verdade pra esse volume de uso, sem precisar cadastrar cartão de crédito.)
 const { getAuthAdmin } = require('../_firebaseAdmin');
 
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
+const { ADMIN_EMAIL } = require('../_config');
 
 // Pode trocar o modelo pela variável de ambiente GEMINI_MODEL, sem precisar mexer no
 // código — útil se esse modelo aqui for descontinuado no futuro. Veja os modelos

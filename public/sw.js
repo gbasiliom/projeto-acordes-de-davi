@@ -2,7 +2,7 @@
 // na próxima vez que abrir o app — é o "botão de emergência" caso um dia isso precise
 // ser repetido (ex: depois de algum problema estranho que só resolve fechando e abrindo
 // o app várias vezes). Bati esse número pra v2 justamente por causa desse problema.
-const CACHE_NAME = 'acordes-de-davi-v3';
+const CACHE_NAME = 'acordes-de-davi-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

@@ -17,7 +17,7 @@
 // veja o comentário sobre isso nas regras do Firestore (arquivo FIRESTORE_RULES.md).
 const { getDb, getAuthAdmin } = require('../_firebaseAdmin');
 
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
+const { ADMIN_EMAIL } = require('../_config');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {

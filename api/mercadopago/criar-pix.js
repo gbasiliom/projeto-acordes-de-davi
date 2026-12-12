@@ -22,7 +22,7 @@ const crypto = require('crypto');
 
 // Mesmo e-mail de admin usado no App.jsx (frontend) — precisa ficar em sincronia com a
 // constante ADMIN_EMAIL de lá. Só esse e-mail pode gerar o Pix consolidado de uma igreja.
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
+const { ADMIN_EMAIL } = require('../_config');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {

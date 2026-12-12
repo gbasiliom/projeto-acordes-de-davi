@@ -24,7 +24,7 @@
 //   - CRON_SECRET: uma senha longa e aleatória qualquer, só pra validar que a chamada
 //     veio mesmo do Cron Job da Vercel (não de alguém tentando acessar a URL direto).
 //   - EMAIL_BACKUP: o e-mail que vai RECEBER o backup diário. De propósito, o ideal é
-//     um e-mail DIFERENTE do operacional (auladeinstrumentosmusicais2026@gmail.com) —
+//     um e-mail DIFERENTE do operacional (o e-mail do admin (api/_config.js)) —
 //     assim, se a caixa operacional for comprometida ou lotar, o backup continua
 //     chegando num lugar separado.
 const { getDb } = require('../_firebaseAdmin');

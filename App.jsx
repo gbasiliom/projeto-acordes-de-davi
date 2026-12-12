@@ -3,105 +3,22 @@ import { BookOpen, Calendar, Clock, Music, Guitar, User, LogIn, LogOut, CheckCir
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence, sendPasswordResetEmail } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc, updateDoc, runTransaction } from 'firebase/firestore';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
+import { POLOS_PADRAO, INSTRUMENTOS_PADRAO, FUNCOES_BANDA, nomeInstrumento, GRADE_PADRAO } from './constantes.mjs';
+
+// Gerador de PDF (jsPDF + html2canvas) só é baixado quando alguém clica em baixar um
+// PDF — fora do carregamento inicial, que fica bem mais leve.
+let bibliotecasPdf = null;
+const carregarBibliotecasPdf = async () => {
+  if (!bibliotecasPdf) {
+    const [jspdf, html2canvas] = await Promise.all([import('jspdf'), import('html2canvas')]);
+    bibliotecasPdf = { jsPDF: jspdf.jsPDF, html2canvas: html2canvas.default };
+  }
+  return bibliotecasPdf;
+};
 import {
-  normalizarTexto, slugificarPolo, interpretarDiaTurma, paraDataLocal, paraISO, gerarDatasDaTurma, calcularVencimentoPeriodico, calcularVencimentoPorAulas, formatarDataCalendario, prazoFaltaAutomaticaPassou, VALOR_PACOTE_POR_POLO, VALOR_PACOTE_PADRAO_OUTROS, numParcelasDoPolo, cicloVencimentoDiasDoPolo, individualUsaCicloDoPolo, VALOR_AULA_POR_POLO, VALOR_AULA_INDIVIDUAL_PADRAO, REGRAS_COBRANCA, blocosDeQuinzena, calcularCobrancasPorChamada, valorSugeridoRecibo, formatarBRL,
+  ADMIN_EMAIL, normalizarTexto, slugificarPolo, interpretarDiaTurma, paraDataLocal, paraISO, gerarDatasDaTurma, calcularVencimentoPeriodico, calcularVencimentoPorAulas, formatarDataCalendario, prazoFaltaAutomaticaPassou, VALOR_PACOTE_POR_POLO, VALOR_PACOTE_PADRAO_OUTROS, numParcelasDoPolo, cicloVencimentoDiasDoPolo, individualUsaCicloDoPolo, VALOR_AULA_POR_POLO, VALOR_AULA_INDIVIDUAL_PADRAO, REGRAS_COBRANCA, blocosDeQuinzena, calcularCobrancasPorChamada, valorSugeridoRecibo, formatarBRL,
   CICLO_VENCIMENTO_DIAS_POR_POLO, MINUTOS_TOLERANCIA_FALTA_AUTOMATICA, PARCELAS_POR_POLO, dataBrIso, diagnosticarVagas
 } from './regras.mjs';
-
-// E-mail que tem acesso de administrador. Todo outro login vira "aluno".
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
-
-// Polos padrão — usados só como "semente" pra popular a coleção "polos" do Firestore
-// na primeira vez (botão "Restaurar polos padrão" na aba Horários). A partir daí, quem
-// manda na lista de polos é o admin, pela tela — não mais o código (igual já funciona
-// pra grade de turmas/horários).
-const POLOS_PADRAO = [
-  { id: 'saoluiz', nome: 'São Luiz', descricao: 'Aulas quinzenais — Violão às sextas, Bateria aos sábados.' },
-  { id: 'matafria', nome: 'Mata Fria / Penha do Côco', descricao: 'Bateria pela manhã e Violão à tarde, conforme a agenda de São Luiz.' },
-  { id: 'chale', nome: 'Chalé', descricao: 'Aulas de Violão aos domingos (quinzenal).' },
-  // Igreja Tabernáculo, na localidade de Penha do Côco — um polo totalmente separado
-  // de "Mata Fria / Penha do Côco" (não tem nada a ver com ele, mesmo os nomes
-  // parecendo iguais; "Pé do Coco" era escrita errada, o nome certo é "Penha do Côco").
-  { id: 'penhadococo', nome: 'Igreja Tabernáculo (Penha do Côco)', descricao: 'Igreja Tabernáculo — pacote fechado mensal.' },
-  // Vem do "Planejamento Financeiro das Aulas de Música por Polo" (Google Docs).
-  { id: 'agualimpa', nome: 'Água Limpa', descricao: 'Igreja Assembleia de Deus — pacote fechado mensal.' }
-];
-
-// Reduz um texto a só letras/números minúsculos, sem espaço/acento/pontuação
-// Lista de tipos de instrumento "padrão" — sempre existem, mesmo que a coleção
-// "instrumentos" do Firestore esteja vazia (app recém-publicado). O admin pode
-// renomear, remover ou adicionar outros na aba Configurações > Tipos de Instrumento —
-// essa lista aqui não precisa ser editada à mão de novo por isso.
-const INSTRUMENTOS_PADRAO = [
-  { id: 'violao', nome: 'Turma de Violão', Icone: Guitar },
-  { id: 'bateria', nome: 'Turma de Bateria', Icone: Music },
-  { id: 'banda', nome: 'Turma de Banda', Icone: Users },
-  { id: 'guitarra', nome: 'Turma de Guitarra', Icone: Guitar },
-  { id: 'teclado', nome: 'Turma de Teclado', Icone: Music },
-  { id: 'baixo', nome: 'Turma de Baixo', Icone: Music }
-];
-
-// Funções possíveis de um integrante da Turma de Banda (aba "Banda", admin) — lista
-// fixa, editável aqui no código se precisar mudar. Guardada direto no documento do
-// POLO (não no cadastro do aluno) porque "polos" é de leitura pública no Firestore —
-// assim a lista aparece tanto no Portal do Aluno quanto no Portal da Igreja sem
-// precisar de nenhuma regra de segurança nova.
-const FUNCOES_BANDA = ['Vocal', 'Guitarra', 'Baixo', 'Bateria', 'Teclado', 'Backing Vocal', 'Outro'];
-
-// Nome "curto" de um instrumento (sem o "Turma de" na frente) a partir do id salvo no
-// cadastro/turma — usado em telas que só precisam mostrar "Violão"/"Bateria"/"Banda",
-// e sempre olhando a lista INSTRUMENTOS (nunca um if/else fixo), pra funcionar sozinho
-// se um instrumento novo for adicionado no futuro.
-const nomeInstrumento = (id, lista = INSTRUMENTOS_PADRAO) => lista.find(i => i.id === id)?.nome.replace('Turma de ', '') || id || '';
-
-
-// --- Horários por polo ---
-const HORARIOS_SAO_LUIZ = [
-  { label: '08:00 - 08:40', value: '08:00' }, { label: '08:40 - 09:20', value: '08:40' },
-  { label: '09:20 - 10:00', value: '09:20' }, { label: '10:00 - 10:40', value: '10:00' },
-  { label: '10:40 - 11:20', value: '10:40' }, { label: '11:20 - 12:00', value: '11:20' },
-  { label: '12:00 - 12:40', value: '12:00' }, { label: '12:40 - 13:20', value: '12:40' }
-];
-const HORARIOS_MATAFRIA_QUARTA = [
-  { label: '07:00 - 07:40', value: '07:00' }, { label: '07:40 - 08:20', value: '07:40' },
-  { label: '08:20 - 09:00', value: '08:20' }, { label: '09:00 - 09:40', value: '09:00' },
-  { label: '09:40 - 10:20', value: '09:40' }, { label: '10:20 - 11:00', value: '10:20' },
-  { label: '11:00 - 11:40', value: '11:00' }
-];
-const HORARIOS_MATAFRIA_SABADO_MANHA = [
-  { label: '08:00 - 08:40', value: '08:00' }, { label: '08:40 - 09:20', value: '08:40' },
-  { label: '09:20 - 10:00', value: '09:20' }, { label: '10:00 - 10:40', value: '10:00' },
-  { label: '10:40 - 11:20', value: '10:40' }, { label: '11:20 - 12:00', value: '11:20' }
-];
-const HORARIOS_MATAFRIA_SABADO_TARDE_A = [
-  { label: '14:00 - 14:40', value: '14:00' }, { label: '14:40 - 15:20', value: '14:40' },
-  { label: '15:20 - 16:00', value: '15:20' }, { label: '16:00 - 16:40', value: '16:00' }
-];
-const HORARIOS_MATAFRIA_SABADO_TARDE_B = [
-  { label: '13:00 - 13:40', value: '13:00' }, { label: '13:40 - 14:20', value: '13:40' },
-  { label: '14:20 - 15:00', value: '14:20' }, { label: '15:00 - 15:40', value: '15:00' },
-  { label: '15:40 - 16:20', value: '15:40' }, { label: '16:20 - 17:00', value: '16:20' }
-];
-const HORARIOS_CHALE = [
-  { label: '11:00 - 11:40', value: '11:00' }, { label: '11:40 - 12:20', value: '11:40' },
-  { label: '12:55 - 13:35', value: '12:55' }, { label: '13:35 - 14:15', value: '13:35' },
-  { label: '14:15 - 14:55', value: '14:15' }
-];
-
-// Grade padrão inicial — usada só como "semente" pra popular a coleção "turmas" do
-// Firestore na primeira vez (botão "Restaurar grade padrão" na aba Horários). A partir
-// daí, quem manda na grade de horários é o admin, pela tela — não mais o código.
-const GRADE_PADRAO = [
-  { local: 'saoluiz', instrumento: 'violao', dia: 'Sexta (Quinzenal)', horarios: HORARIOS_SAO_LUIZ },
-  { local: 'saoluiz', instrumento: 'bateria', dia: 'Sábado (Quinzenal - Semana A)', horarios: HORARIOS_SAO_LUIZ },
-  { local: 'matafria', instrumento: 'bateria', dia: 'Quarta-feira', horarios: HORARIOS_MATAFRIA_QUARTA },
-  { local: 'matafria', instrumento: 'bateria', dia: 'Sábado (Quinzenal - Semana B)', horarios: HORARIOS_MATAFRIA_SABADO_MANHA },
-  { local: 'matafria', instrumento: 'violao', dia: 'Sábado (Tarde - Semana A)', horarios: HORARIOS_MATAFRIA_SABADO_TARDE_A },
-  { local: 'matafria', instrumento: 'violao', dia: 'Sábado (Tarde - Semana B)', horarios: HORARIOS_MATAFRIA_SABADO_TARDE_B },
-  { local: 'chale', instrumento: 'violao', dia: 'Domingo (Quinzenal)', horarios: HORARIOS_CHALE }
-];
 
 const firebaseConfig = {
   apiKey: "AIzaSyDmT6qtTaCYAmYpCiZWQMPavmGE9wSmqlo",
@@ -1604,6 +1521,7 @@ export default function App() {
       // "janela" que ele usa por dentro pra ser do tamanho INTEIRO do cartão (em vez
       // do tamanho da tela do celular/notebook), ele deixa de cortar, porque nada
       // fica "fora da janela" nunca mais.
+      const { jsPDF, html2canvas } = await carregarBibliotecasPdf();
       const canvas = await html2canvas(cartao, {
         scale: 2,
         backgroundColor: '#ffffff',
@@ -1654,6 +1572,7 @@ export default function App() {
     setGerandoPdfRelatorio(true);
     try {
       const elemento = elementoRef.current;
+      const { jsPDF, html2canvas } = await carregarBibliotecasPdf();
       const canvas = await html2canvas(elemento, {
         scale: 2,
         backgroundColor: '#ffffff',
@@ -1764,6 +1683,19 @@ export default function App() {
     } catch (err) {
       console.error('Erro ao alterar valor combinado:', err);
       alert('Erro ao salvar o valor combinado.');
+    }
+  };
+
+  // Preço por aula combinado com este aluno (individual) — quando preenchido, manda
+  // na cobrança por chamada e na sugestão de recibo, no lugar do valor padrão do polo
+  // (e da antiga lista de nomes de São Luiz). Vazio = valor padrão do polo.
+  const alterarValorAulaCombinado = async (id, novoValor) => {
+    try {
+      const valor = novoValor === '' ? null : Number(novoValor);
+      await updateDoc(doc(db, 'agendamentos', id), { valorAulaCombinado: valor });
+    } catch (err) {
+      console.error('Erro ao alterar valor da aula combinado:', err);
+      alert('Erro ao salvar o valor da aula combinado.');
     }
   };
 
@@ -3004,7 +2936,8 @@ export default function App() {
     return prefixo + resto;
   };
 
-  const gerarPdfListaContatos = (tituloArquivo, grupos) => {
+  const gerarPdfListaContatos = async (tituloArquivo, grupos) => {
+    const { jsPDF } = await carregarBibliotecasPdf();
     const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const margemMm = 18;
     const larguraPagina = pdf.internal.pageSize.getWidth();
@@ -4110,6 +4043,24 @@ export default function App() {
             })()}
           </span>
         </p>
+      )}
+
+      {(item.tipoPagamento || 'pacote') === 'individual' && (
+        <div>
+          <label className="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Valor da aula combinado (R$)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={item.valorAulaCombinado ?? ''}
+            onChange={(e) => alterarValorAulaCombinado(item.id, e.target.value)}
+            placeholder="padrão do polo"
+            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-emerald-500"
+          />
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            {item.valorAulaCombinado ? 'É esse valor que vale na cobrança por chamada e no recibo.' : 'Vazio = valor padrão do polo.'}
+          </p>
+        </div>
       )}
 
       <div>

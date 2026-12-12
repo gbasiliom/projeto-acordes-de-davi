@@ -2,38 +2,49 @@
 
 > *"A Música Transforma Vidas"* — Baseado em 1 Samuel 16:23
 
-Bem-vindo ao repositório oficial do **Projeto Acordes de Davi**. Este é um sistema web moderno desenvolvido para gerenciar o agendamento de aulas de música de forma prática, rápida e em tempo real.
+Sistema web do **Projeto Acordes de Davi** para gerenciar aulas de música em vários
+polos: cadastro e agendamento de alunos, chamada, avaliações, financeiro, recibos e
+pagamento via Pix. Funciona offline depois do primeiro acesso com internet (os dados
+já carregados ficam no aparelho e a chamada sincroniza quando a internet volta).
 
-## 🎯 Sobre o Projeto
+## Polos e valores
 
-O objetivo deste sistema é organizar as turmas de Violão e Bateria, permitindo que os alunos se cadastrem e reservem seus horários de forma autônoma. O sistema bloqueia automaticamente as vagas já preenchidas, evitando conflitos de horários.
+| Polo | Modelo | Valor |
+| --- | --- | --- |
+| São Luiz | Individual, quinzena | R$ 50/aula (alguns alunos têm preço combinado no cadastro) |
+| Mata Fria / Penha do Côco | Individual | R$ 30/aula, cobrança a cada 5 aulas |
+| Chalé | Individual, quinzena | R$ 40/aula |
+| Igreja Tabernáculo (Penha do Côco) | Pacote mensal | R$ 600/mês, 4 aulas, 7 alunos — falta, justificada ou não, é cobrada |
+| Água Limpa | Pacote mensal | R$ 400/mês, 2 aulas — cobrança de R$ 200 por quinzena, logo após a aula |
 
-O projeto atende a três polos de ensino com regras e calendários específicos:
-*   **São Luiz:** Aulas quinzenais (Violão às sextas, Bateria aos sábados).
-*   **Mata Fria / Penha do Côco:** Aulas de bateria pela manhã e violão à tarde, ajustadas conforme a agenda de São Luiz.
-*   **Chalé:** Aulas de violão aos domingos (quinzenal).
+As regras de cobrança ficam em `regras.mjs` (com testes em `regras.test.mjs`).
 
-## 🚀 Tecnologias Utilizadas
+## Perfis
 
-Este projeto foi construído com ferramentas modernas de desenvolvimento web:
+- **Administrador** — coordenação: alunos, horários, chamada, financeiro, igrejas.
+- **Aluno** — portal com horários, materiais, avaliações e pagamento via Pix.
+- **Igreja mantenedora** — portal com os alunos do polo e o pagamento do pacote.
 
-*   **[React](https://reactjs.org/)** + **[Vite](https://vitejs.dev/):** Para a construção de uma interface de usuário rápida e reativa.
-*   **[Tailwind CSS](https://tailwindcss.com/):** Para a estilização visual responsiva e moderna.
-*   **[Firebase (Cloud Firestore)](https://firebase.google.com/):** Banco de dados NoSQL em nuvem para salvar os agendamentos e atualizar as vagas disponíveis em tempo real.
-*   **[Vercel](https://vercel.com/):** Plataforma de hospedagem e deploy contínuo.
-*   **[Lucide React](https://lucide.dev/):** Biblioteca de ícones.
+## Tecnologias
 
-## ⚙️ Funcionalidades
+React + Vite + Tailwind CSS (no build, para funcionar offline), Firebase
+(Auth + Firestore com cache local), funções serverless na Vercel (`api/`),
+Mercado Pago (Pix) e Resend (recibo por e-mail).
 
-- **Interface Intuitiva:** Separação clara por Polos de ensino.
-- **Lógica de Agendamento:** Cálculo automático de blocos de 40 minutos com base nos horários de funcionamento de cada local.
-- **Sincronização em Tempo Real:** Conexão direta com o Firestore. Se um aluno agenda um horário, ele some da lista para os outros no mesmo instante.
-- **Design Responsivo:** Funciona perfeitamente em celulares, tablets e computadores.
+## Rodando localmente
 
-## 🛠️ Como executar localmente
+```bash
+npm ci
+npm test        # testes das regras de cobrança/calendário
+npm run dev     # desenvolvimento
+npm run build   # produção
+```
 
-Se você deseja rodar este projeto na sua própria máquina, siga os passos abaixo:
+## Publicação
 
-1. Clone este repositório:
-   ```bash
-   git clone [https://github.com/SEU_USUARIO/projeto-acordes-de-davi.git](https://github.com/SEU_USUARIO/projeto-acordes-de-davi.git)
+Push na branch `main` publica na Vercel. As regras do Firestore ficam em
+`firestore.rules` e precisam ser coladas/publicadas no console do Firebase quando
+mudarem. Variáveis de ambiente (Vercel): `FIREBASE_SERVICE_ACCOUNT`,
+`MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `RESEND_API_KEY`,
+`GEMINI_API_KEY`, `CRON_SECRET`, `EMAIL_BACKUP`. Guias: `PAGAMENTO_PIX_SETUP.md`,
+`BACKUP_SETUP.md`, `CONFIGURAR-IA-AVALIACOES.md`.

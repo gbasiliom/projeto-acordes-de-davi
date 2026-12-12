@@ -11,7 +11,7 @@
 // sessão nunca é tocada.
 const { getDb, getAuthAdmin } = require('../_firebaseAdmin');
 
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
+const { ADMIN_EMAIL } = require('../_config');
 
 const normalizar = (texto) => (texto || '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
