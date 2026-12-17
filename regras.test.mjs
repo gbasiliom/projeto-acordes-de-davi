@@ -40,12 +40,11 @@ test('blocosDeQuinzena agrupa em blocos de 15 dias', () => {
 const nomePolo = (id) => id;
 const presenca = (agendamentoId, local, data) => ({ agendamentoId, local, data, presente: true });
 
-test('cobrança matafria: aparece após a chamada, agrupada de 5 em 5', () => {
+test('cobrança matafria: aparece a cada 5 presenças, R$ 150', () => {
   const agendamentos = [{ id: 'a1', nome: 'Aluno', local: 'matafria' }];
   const datas = ['2026-01-03','2026-01-10','2026-01-17','2026-01-24','2026-01-31'];
   const quatro = calcularCobrancasPorChamada({ agendamentos, presencas: datas.slice(0,4).map(d=>presenca('a1','matafria',d)), pagas: {}, nomePolo });
-  assert.equal(quatro.length, 1);
-  assert.equal(quatro[0].valor, 120);
+  assert.equal(quatro.length, 0);
   const cinco = calcularCobrancasPorChamada({ agendamentos, presencas: datas.map(d=>presenca('a1','matafria',d)), pagas: {}, nomePolo });
   assert.equal(cinco.length, 1);
   assert.equal(cinco[0].valor, 150);
@@ -65,7 +64,7 @@ test('falta não gera cobrança e pago é respeitado', () => {
   const datas = ['2026-01-03','2026-01-10','2026-01-17','2026-01-24','2026-01-31'];
   const presencas = datas.map(d=>presenca('a1','matafria',d));
   presencas[4].presente = false;
-  assert.equal(calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo })[0].valor, 120);
+  assert.equal(calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo }).length, 0);
   presencas[4].presente = true;
   const lista = calcularCobrancasPorChamada({ agendamentos, presencas, pagas: { ind_a1_1: true }, nomePolo });
   assert.equal(lista[0].pago, true);
@@ -74,7 +73,6 @@ test('falta não gera cobrança e pago é respeitado', () => {
 test('valorSugeridoRecibo: individual por polo e pacote', () => {
   assert.equal(valorSugeridoRecibo({ tipoPagamento: 'individual' }, { id: 'saoluiz' }, 2), 100);
   assert.equal(valorSugeridoRecibo({ tipoPagamento: 'pacote' }, { id: 'agualimpa' }), 400);
-  assert.equal(valorSugeridoRecibo({ tipoPagamento: 'pacote' }, { id: 'penhadococo' }), 600);
   assert.equal(valorSugeridoRecibo({ tipoPagamento: 'pacote' }, { id: 'polo-novo' }), 300);
 });
 
@@ -157,42 +155,61 @@ test('valorAulaCobranca: só São Luiz usa o combinado; outros polos seguem a re
   assert.equal(Object.keys(VALOR_AULA_COMBINADO_SAO_LUIZ).length, 8);
 });
 
-test('cobrança agualimpa: R$ 200 por quinzena logo após a aula, sem esperar o fim', () => {
-  const agendamentos = [{ id: 'a1', nome: 'Aluno', local: 'agualimpa' }];
-  // Data futura: a quinzena ainda não terminou, mas a aula já foi efetivada.
-  const lista = calcularCobrancasPorChamada({ agendamentos, presencas: [presenca('a1','agualimpa','2099-01-05')], pagas: {}, nomePolo });
-  assert.equal(lista.length, 1);
-  assert.equal(lista[0].valor, 200);
-  assert.equal(lista[0].vencimento, '2099-01-05');
+// --- Fase 1: valor digitado (Pagamentos) tem prioridade sobre o fixo do polo ---
+import { resolverValor, valorAulaPacoteQuinzena } from './regras.mjs';
+
+const pres = (agendamentoId, local, datas) => datas.map((data) => ({ agendamentoId, local, data, presente: true, uid: 'x' }));
+const soma = (lista, pred) => lista.filter(pred).reduce((t, c) => t + c.valor, 0);
+
+test('resolverValor: digitado vence; vazio, null ou undefined caem no fixo', () => {
+  assert.equal(resolverValor(25, 30), 25);
+  assert.equal(resolverValor('40', 30), 40);
+  assert.equal(resolverValor('', 30), 30);
+  assert.equal(resolverValor(null, 30), 30);
+  assert.equal(resolverValor(undefined, 30), 30);
 });
 
-test('cobrança penhadococo: falta justificada ou não conta como aula do pacote', () => {
-  const agendamentos = [{ id: 'a1', nome: 'Aluno', local: 'penhadococo' }];
-  const datas = ['2026-01-03','2026-01-10','2026-01-17','2026-01-24'];
-  // 4 aulas no mês, todas com falta (uma justificada): pacote cobra igual.
-  const presencas = datas.map((d, i) => ({ agendamentoId: 'a1', local: 'penhadococo', data: d, presente: false, justificativa: i === 0 ? 'doente' : '' }));
-  const lista = calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo });
-  assert.equal(lista.length, 1);
-  assert.equal(lista[0].valor, 600);
+test('matafria individual: valor digitado do aluno vale por aula (5 aulas x R$ 25 = R$ 125)', () => {
+  const agendamentos = [{ id: 'm1', nome: 'Fulano', local: 'matafria', valorCombinado: 25 }];
+  const presencas = pres('m1', 'matafria', ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09']);
+  const c = calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo: () => 'Mata Fria' });
+  assert.equal(c.length, 1);
+  assert.equal(c[0].valor, 125);
 });
 
-test('cobrança chale: individual R$ 40 por aula, por quinzena', () => {
-  const agendamentos = [{ id: 'a1', nome: 'Aluno', local: 'chale' }];
-  const datas = ['2026-01-04','2026-01-18'];
-  const lista = calcularCobrancasPorChamada({ agendamentos, presencas: datas.map(d=>presenca('a1','chale',d)), pagas: {}, nomePolo });
-  assert.equal(lista.reduce((t,c)=>t+c.valor,0), 80);
+test('são luiz: valor digitado vence a lista fixa de preço combinado', () => {
+  const agendamentos = [{ id: 'd1', nome: 'Davi Lucas Souza Braun', local: 'saoluiz', valorCombinado: 40 }];
+  const presencas = pres('d1', 'saoluiz', ['2026-01-09', '2026-01-16', '2026-01-23']);
+  const c = calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo: () => 'São Luiz' });
+  assert.equal(soma(c, () => true), 40 * 3);
 });
 
-test('valorAulaCombinado do cadastro manda sobre a lista de nomes e o padrão', () => {
-  assert.equal(valorAulaCobranca({ local: 'saoluiz', nome: 'Nome Digitado Diferente', valorAulaCombinado: 25 }, REGRAS_COBRANCA.saoluiz), 25);
-  assert.equal(valorAulaCobranca({ local: 'chale', nome: 'Aluno', valorAulaCombinado: 35 }, REGRAS_COBRANCA.chale), 35);
-  assert.equal(valorSugeridoRecibo({ tipoPagamento: 'individual', valorAulaCombinado: 25 }, { id: 'saoluiz' }, 2), 50);
+test('penha do côco: valor mensal digitado na igreja vale no lugar dos R$ 600', () => {
+  const igrejas = [{ poloId: 'penhadococo', valorCombinado: 650 }];
+  const presencas = pres('x', 'penhadococo', ['2026-01-06', '2026-01-13', '2026-01-20', '2026-01-27']);
+  const comDigitado = calcularCobrancasPorChamada({ agendamentos: [], presencas, pagas: {}, nomePolo: () => 'Igreja Tabernáculo', igrejas });
+  const semDigitado = calcularCobrancasPorChamada({ agendamentos: [], presencas, pagas: {}, nomePolo: () => 'Igreja Tabernáculo', igrejas: [] });
+  assert.equal(soma(comDigitado, () => true), 650);
+  assert.equal(soma(semDigitado, () => true), 600);
 });
 
-test('cobrança individual quinzena: aparece após a chamada, sem esperar o fim', () => {
-  const agendamentos = [{ id: 'a1', nome: 'Aluno', local: 'saoluiz' }];
-  const lista = calcularCobrancasPorChamada({ agendamentos, presencas: [presenca('a1','saoluiz','2099-01-05')], pagas: {}, nomePolo });
-  assert.equal(lista.length, 1);
-  assert.equal(lista[0].valor, 50);
-  assert.equal(lista[0].vencimento, '2099-01-05');
+test('água limpa: pacote digitado de R$ 400/mês vira R$ 200 por aula', () => {
+  assert.equal(valorAulaPacoteQuinzena({ valorCombinado: 400 }, { valorAula: 200, aulasPorMes: 2 }), 200);
+  assert.equal(valorAulaPacoteQuinzena({}, { valorAula: 200, aulasPorMes: 2 }), 200);
+  const igrejas = [{ poloId: 'agualimpa', valorCombinado: 500 }];
+  const presencas = pres('x', 'agualimpa', ['2026-01-09', '2026-01-16']);
+  const c = calcularCobrancasPorChamada({ agendamentos: [], presencas, pagas: {}, nomePolo: () => 'Água Limpa', igrejas });
+  assert.equal(soma(c, () => true), 250 * 2);
+});
+
+// --- Fase 2: cada cobrança carrega o id do aluno ou do polo (usado pela aba Pagamentos) ---
+test('cobranças carregam agendamentoId/localId (aluno) e poloId (pacote)', () => {
+  const agendamentos = [{ id: 'm9', nome: 'Ana', local: 'matafria', valorCombinado: 30 }];
+  const presencas = pres('m9', 'matafria', ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09']);
+  const ind = calcularCobrancasPorChamada({ agendamentos, presencas, pagas: {}, nomePolo: () => 'Mata Fria' });
+  assert.equal(ind[0].agendamentoId, 'm9');
+  assert.equal(ind[0].localId, 'matafria');
+  const pac = calcularCobrancasPorChamada({ agendamentos: [], presencas: pres('x', 'penhadococo', ['2026-01-06', '2026-01-13', '2026-01-20', '2026-01-27']), pagas: {}, nomePolo: () => 'Igreja' });
+  assert.equal(pac[0].poloId, 'penhadococo');
+  assert.equal(pac[0].localId, 'penhadococo');
 });

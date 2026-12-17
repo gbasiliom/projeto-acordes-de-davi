@@ -1,8 +1,3 @@
-// E-mail do administrador (coordenação). Fonte única no front-end; o back-end usa
-// api/_config.js e as regras do Firestore têm a própria função souAdmin() — se o
-// e-mail mudar, atualizar esses três lugares.
-const ADMIN_EMAIL = 'auladeinstrumentosmusicais2026@gmail.com';
-
 // Regras puras do Projeto Acordes de Davi: calendário de aulas, vencimentos,
 // valores e cobranças por chamada. Extraído do App.jsx sem mudar o comportamento,
 // para poder ser testado isoladamente (ver regras.test.mjs).
@@ -227,7 +222,7 @@ const prazoFaltaAutomaticaPassou = (dataIso, horarioValue) => {
 // Luís, Chalé) ficam com uma estimativa antiga só pra caso algum aluno deles vire pacote.
 const VALOR_PACOTE_POR_POLO = {
   agualimpa: 400,     // Água Limpa (Igreja Assembleia de Deus) — pago em 2x, ver PARCELAS_POR_POLO
-  penhadococo: 600,   // Penha do Côco (Igreja Tabernáculo) — mensal, 4 aulas/mês, 7 alunos
+  penhadococo: 350,   // Penha do Côco (Igreja Tabernáculo) — integral
   saoluiz: 600,
   chale: 500
 };
@@ -274,25 +269,21 @@ const VALOR_AULA_INDIVIDUAL_PADRAO = 25;
 // --- Cobranças por chamada (regras combinadas por polo) ---
 // Cada polo tem uma regra fixa. A cobrança nasce das presenças marcadas na chamada
 // (presente = true). Falta não gera cobrança.
-//   • matafria (individual): R$ 30 por aula; a cobrança aparece logo após a chamada,
-//     agrupada de 5 em 5 aulas (o grupo aberto mostra o valor parcial até fechar 5).
+//   • matafria (individual): R$ 30 por aula; a cobrança do aluno aparece ao marcar a
+//     5ª presença dele e a cada 5 presenças seguintes (5 × R$ 30 = R$ 150).
 //   • saoluiz (individual): R$ 50 por aula; cobrança por quinzena — as presenças do aluno
-//     são agrupadas em blocos de 15 dias a partir da 1ª presença dele. A cobrança
-//     aparece logo após a chamada, sem esperar a quinzena terminar.
-//   • chale (individual): R$ 40 por aula; cobrança por quinzena, igual ao São Luiz.
-//   • penhadococo (pacote, Igreja Tabernáculo): R$ 600 por mês, 4 aulas por mês, 7
-//     alunos. A cobrança aparece quando a 4ª aula do mês é marcada no polo (conta aulas
-//     distintas por data, não por aluno). Falta, justificada ou não, conta como aula
-//     dada para o pacote: o que vale é a chamada ter sido feita naquela data.
-//   • agualimpa (pacote, Água Limpa): R$ 400 por mês, 2 aulas no mês (1 por quinzena);
-//     cobrança de R$ 200 por quinzena, aparecendo logo após a aula ser efetivada na
-//     chamada — sem esperar o fim da quinzena.
+//     são agrupadas em blocos de 15 dias a partir da 1ª presença dele. O bloco aparece
+//     quando termina.
+//   • penhadococo (pacote, Igreja Tabernáculo): R$ 600 por mês, 4 aulas por mês. A
+//     cobrança aparece quando a 4ª aula do mês é marcada no polo (conta aulas distintas
+//     por data, não por aluno).
+//   • agualimpa (pacote, Água Limpa): R$ 200 por aula; cobrança por quinzena — cada aula
+//     do polo com presença vale R$ 200 e aparece quando a quinzena termina.
 const REGRAS_COBRANCA = {
   matafria: { modelo: 'individual_aulas', valorAula: 30, aulasPorCobranca: 5 },
   saoluiz: { modelo: 'individual_quinzena', valorAula: 50 },
-  chale: { modelo: 'individual_quinzena', valorAula: 40 },
-  penhadococo: { modelo: 'pacote_mensal', valorMensal: 600, aulasPorMes: 4, contarFaltas: true },
-  agualimpa: { modelo: 'pacote_quinzena', valorAula: 200, cobrancaAposAula: true }
+  penhadococo: { modelo: 'pacote_mensal', valorMensal: 600, aulasPorMes: 4 },
+  agualimpa: { modelo: 'pacote_quinzena', valorAula: 200 }
 };
 
 // Preço combinado individual em São Luiz (acordado com estes alunos, diferente dos R$ 50
@@ -310,15 +301,30 @@ const VALOR_AULA_COMBINADO_SAO_LUIZ = {
   beatrizelermirandaalves: 30
 };
 
-// Valor por aula que vale para a cobrança deste agendamento. O campo
-// "valorAulaCombinado" do cadastro do aluno (aba Pagamentos) manda; a lista de nomes
-// de São Luiz fica só como reserva para quem ainda não tem o campo preenchido —
-// assim, grafia diferente do nome não muda mais o preço de quem já foi migrado.
+// Regra de valor: o que foi digitado na aba Pagamentos tem prioridade; se estiver vazio,
+// vale o valor fixo do polo. "Vazio" = null, undefined ou texto em branco.
+const resolverValor = (digitado, fixo) => {
+  if (digitado === null || digitado === undefined || digitado === '') return fixo;
+  const n = Number(digitado);
+  return Number.isFinite(n) ? n : fixo;
+};
+
+// Valor por aula que vale para a cobrança individual deste agendamento. Ordem:
+// 1) valor combinado digitado no cadastro do aluno (aba Pagamentos, por aula);
+// 2) preço combinado fixo de São Luiz para os alunos da lista;
+// 3) valor padrão do polo.
 const valorAulaCobranca = (ag, regra) => {
-  const doCampo = Number(ag.valorAulaCombinado);
-  if (doCampo > 0) return doCampo;
-  const combinado = ag.local === 'saoluiz' ? VALOR_AULA_COMBINADO_SAO_LUIZ[normalizarTexto(ag.nome)] : undefined;
-  return combinado ?? regra.valorAula;
+  const combinadoLista = ag.local === 'saoluiz' ? VALOR_AULA_COMBINADO_SAO_LUIZ[normalizarTexto(ag.nome)] : undefined;
+  return resolverValor(ag.valorCombinado, combinadoLista ?? regra.valorAula);
+};
+
+// Valor por aula de um pacote de quinzena (Água Limpa). O valor digitado no pacote é
+// mensal e vem dividido pelo número de aulas do mês; sem digitado, vale o valor do polo.
+const valorAulaPacoteQuinzena = (igreja, regra) => {
+  const aulasNoMes = regra.aulasPorMes ?? 2;
+  const digitado = igreja?.valorCombinado;
+  if (digitado === null || digitado === undefined || digitado === '') return regra.valorAula;
+  return Number(digitado) / aulasNoMes;
 };
 
 const DIA_MS = 86400000;
@@ -354,7 +360,8 @@ const blocosDeQuinzena = (datasOrdenadas) => {
 
 // Lista de cobranças derivada das presenças. pagas = { [idDaCobranca]: true } vindo da
 // coleção "cobrancas". nomePolo(localId) devolve o nome do polo pra exibir.
-const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo }) => {
+const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo, igrejas = [] }) => {
+  const igrejaDoPolo = (localId) => igrejas.find((i) => i.poloId === localId);
   const lista = [];
   const adicionar = (c) => lista.push({ ...c, pago: !!pagas[c.id] });
   const hoje = paraISO(new Date());
@@ -380,31 +387,33 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
 
     if (regra.modelo === 'individual_aulas') {
       const n = regra.aulasPorCobranca;
-      for (let k = 0; k * n < datas.length; k++) {
-        const grupo = datas.slice(k * n, (k + 1) * n);
+      for (let k = 0; (k + 1) * n <= datas.length; k++) {
         adicionar({
           id: `ind_${agId}_${k + 1}`,
           tipo: 'individual',
+          agendamentoId: agId,
+          localId: ag.local,
           nome,
           local,
-          valor: grupo.length * valorAulaCobranca(ag, regra),
-          periodo: `aulas ${k * n + 1} a ${k * n + grupo.length} de ${(k + 1) * n}`,
-          vencimento: grupo[grupo.length - 1],
-          proximo: grupo.length < n
-            ? `grupo fecha na ${(k + 1) * n}ª aula (faltam ${n - grupo.length})`
-            : `próxima cobrança na ${(k + 2) * n}ª aula (faltam ${Math.max(0, (k + 2) * n - datas.length)})`
+          valor: n * valorAulaCobranca(ag, regra),
+          periodo: `aulas ${k * n + 1} a ${(k + 1) * n}`,
+          vencimento: datas[(k + 1) * n - 1],
+          proximo: `próxima cobrança na ${(k + 2) * n}ª aula (faltam ${Math.max(0, (k + 2) * n - datas.length)})`
         });
       }
     } else {
       blocosDeQuinzena(datas).forEach((b) => {
+        if (hoje < b.fim) return;
         adicionar({
           id: `qz_${agId}_${b.indice}`,
           tipo: 'individual',
+          agendamentoId: agId,
+          localId: ag.local,
           nome,
           local,
           valor: b.datas.length * valorAulaCobranca(ag, regra),
           periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
-          vencimento: b.datas[b.datas.length - 1],
+          vencimento: b.fim,
           proximo: `quinzena que termina em ${dataBrIso(somarDiasIso(b.fim, 15))}`
         });
       });
@@ -413,9 +422,8 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
 
   // ---- Pacote: por polo (aulas distintas por data) ----
   const datasPorPolo = new Map();
-  presencas
-    .filter((p) => p.data && REGRAS_COBRANCA[p.local]?.modelo.startsWith('pacote')
-      && (p.presente === true || REGRAS_COBRANCA[p.local].contarFaltas))
+  presentes
+    .filter((p) => REGRAS_COBRANCA[p.local].modelo.startsWith('pacote'))
     .forEach((p) => {
       if (!datasPorPolo.has(p.local)) datasPorPolo.set(p.local, new Set());
       datasPorPolo.get(p.local).add(p.data);
@@ -438,9 +446,11 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
         adicionar({
           id: `pm_${localId}_${mes}`,
           tipo: 'pacote',
+          poloId: localId,
+          localId,
           nome,
           local: nome,
-          valor: regra.valorMensal,
+          valor: resolverValor(igrejaDoPolo(localId)?.valorCombinado, regra.valorMensal),
           periodo: `${mes.slice(5, 7)}/${mes.slice(0, 4)} · ${regra.aulasPorMes} aulas`,
           vencimento: datasDoMes[regra.aulasPorMes - 1],
           proximo: `após a ${regra.aulasPorMes}ª aula de ${proximoMesIso(mes)}`
@@ -448,15 +458,17 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
       });
     } else {
       blocosDeQuinzena(datas).forEach((b) => {
-        if (!regra.cobrancaAposAula && hoje < b.fim) return;
+        if (hoje < b.fim) return;
         adicionar({
           id: `pq_${localId}_${b.indice}`,
           tipo: 'pacote',
+          poloId: localId,
+          localId,
           nome,
           local: nome,
-          valor: b.datas.length * regra.valorAula,
+          valor: b.datas.length * valorAulaPacoteQuinzena(igrejaDoPolo(localId), regra),
           periodo: `${dataBrIso(b.inicio)} a ${dataBrIso(b.fim)} · ${b.datas.length} aula(s)`,
-          vencimento: regra.cobrancaAposAula ? b.datas[b.datas.length - 1] : b.fim,
+          vencimento: b.fim,
           proximo: `quinzena que termina em ${dataBrIso(somarDiasIso(b.fim, 15))}`
         });
       });
@@ -470,8 +482,7 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo 
 // pacote = valor fechado do polo (com fallback pro valor padrão de outros polos).
 const valorSugeridoRecibo = (item, polo, quantidadeAulas = 1) => {
   if (item?.tipoPagamento === 'individual') {
-    const doCampo = Number(item.valorAulaCombinado);
-    const valorAula = doCampo > 0 ? doCampo : ((polo && VALOR_AULA_POR_POLO[polo.id] != null) ? VALOR_AULA_POR_POLO[polo.id] : VALOR_AULA_INDIVIDUAL_PADRAO);
+    const valorAula = (polo && VALOR_AULA_POR_POLO[polo.id] != null) ? VALOR_AULA_POR_POLO[polo.id] : VALOR_AULA_INDIVIDUAL_PADRAO;
     return valorAula * quantidadeAulas;
   }
   if (polo && VALOR_PACOTE_POR_POLO[polo.id] != null) {
@@ -520,7 +531,6 @@ export function diagnosticarVagas({ agendamentos = [], vagasOcupadas = [], nomeP
 }
 
 export {
-  ADMIN_EMAIL,
   normalizarTexto,
   slugificarPolo,
   interpretarDiaTurma,
@@ -545,6 +555,8 @@ export {
   formatarBRL,
   VALOR_AULA_COMBINADO_SAO_LUIZ,
   valorAulaCobranca,
+  resolverValor,
+  valorAulaPacoteQuinzena,
   CICLO_VENCIMENTO_DIAS_POR_POLO,
   MINUTOS_TOLERANCIA_FALTA_AUTOMATICA,
   PARCELAS_POR_POLO,

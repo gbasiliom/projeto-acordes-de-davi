@@ -2,30 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Quem é a coordenação (admin).
-    function souAdmin() {
-      return request.auth != null
-        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
-    }
-    // Login de verdade (aluno, igreja ou admin) — NÃO vale o login anônimo que o
-    // app cria sozinho pra qualquer visitante.
-    function logadoDeVerdade() {
-      return request.auth != null
-        && request.auth.token.firebase.sign_in_provider != 'anonymous';
-    }
-
     // Coleção pública: só diz "esse horário está ocupado", sem nenhum dado do aluno.
     // Qualquer visitante (até anônimo) pode ler, pra saber quais vagas já foram pegas.
     // Só o admin pode apagar uma vaga (quando exclui o cadastro de alguém, o horário
     // é liberado); ninguém pode alterar uma vaga já criada.
     match /vagas/{vagaId} {
       allow read: if true;
-      // Só conta de verdade reserva vaga (o cadastro cria a conta antes de reservar),
-      // e a vaga só guarda o marcador "ocupado" — nada além disso.
-      allow create: if logadoDeVerdade()
-        && request.resource.data.keys().hasOnly(['ocupado'])
-        && request.resource.data.ocupado == true;
-      allow delete: if souAdmin();
+      allow create: if request.auth != null;
+      allow delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
       allow update: if false;
     }
 
@@ -36,20 +21,16 @@ service cloud.firestore {
     // api/igrejas/criar-acesso.js quem grava isso, quando você cria/redefine o
     // acesso da igreja na aba Igrejas).
     match /agendamentos/{agendamentoId} {
-      // Admin cria pra qualquer aluno (adicionar horário, restaurar backup). Aluno só
-      // cria o próprio cadastro, já nascendo como não pago e sem valor combinado nem
-      // número de recibo — isso quem define é a coordenação/servidor.
-      allow create: if souAdmin()
-        || (logadoDeVerdade()
-            && request.resource.data.uid == request.auth.uid
-            && request.resource.data.pago == false
-            && !request.resource.data.keys().hasAny(['valorCombinado', 'valorAulaCombinado', 'numeroRecibo']));
-      allow read: if request.auth != null && (souAdmin()
+      allow create: if request.auth != null;
+      allow read: if request.auth != null
+        && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || resource.data.uid == request.auth.uid
             || (request.auth.token.igrejaPoloId != null
                 && resource.data.local == request.auth.token.igrejaPoloId));
-      allow delete: if souAdmin();
-      allow update: if request.auth != null && (souAdmin()
+      allow delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
+      allow update: if request.auth != null
+        && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || (resource.data.uid == request.auth.uid
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['numeroRecibo'])));
     }
@@ -59,36 +40,38 @@ service cloud.firestore {
     // edita ou remove uma turma.
     match /turmas/{turmaId} {
       allow read: if true;
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Lista de polos (locais de ensino): pública pra leitura — os alunos precisam ver
     // quais polos existem pra se cadastrar. Só o admin cria, edita ou remove um polo.
     match /polos/{poloId} {
       allow read: if true;
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Tipos de instrumento: pública pra leitura — os alunos precisam ver quais tipos
     // existem pra se cadastrar. Só o admin cria, edita ou remove um tipo.
     match /instrumentos/{instrumentoId} {
       allow read: if true;
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     match /igrejas/{igrejaId} {
-      // NÃO é pública: guarda telefone, e-mail, valor combinado e status de pagamento.
-      // Admin lê todas; a igreja lê só o próprio cadastro.
-      allow read: if souAdmin()
-        || (logadoDeVerdade() && resource.data.uid == request.auth.uid);
-      allow create, delete: if souAdmin();
+      allow read: if true;
+      allow create, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
       // Mesma lógica do "agendamentos" acima: a PRÓPRIA igreja (bate o poloId salvo
       // no token de login dela) pode gravar SÓ o número de controle do recibo — o
       // geral (campo "numeroRecibo") ou o de uma parcela específica (campo
       // "parcela1NumeroRecibo", "parcela2NumeroRecibo", etc, no caso de pacote
       // dividido) — sem poder mudar valor, status de pagamento ou qualquer outro
       // campo, isso continua só com o admin.
-      allow update: if request.auth != null && (souAdmin()
+      allow update: if request.auth != null
+        && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || (request.auth.token.igrejaPoloId != null
                 && resource.data.poloId == request.auth.token.igrejaPoloId
                 && request.resource.data.diff(resource.data).affectedKeys().hasAny(['numeroRecibo', 'parcela1NumeroRecibo', 'parcela2NumeroRecibo'])
@@ -97,58 +80,61 @@ service cloud.firestore {
 
     // Contador central do número de controle dos recibos.
     match /contadores/{contadorId} {
-      // Só quem está logado de verdade usa o contador (gerando o próprio recibo), e
-      // ele só anda de 1 em 1 — ninguém zera, pula número ou apaga o contador.
-      allow read: if logadoDeVerdade();
-      allow create: if logadoDeVerdade()
-        && request.resource.data.keys().hasOnly(['ultimoNumero'])
-        && request.resource.data.ultimoNumero == 1;
-      allow update: if logadoDeVerdade()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimoNumero'])
-        && request.resource.data.ultimoNumero == resource.data.ultimoNumero + 1;
-      allow delete: if false;
+      allow read, write: if request.auth != null;
     }
 
     // Materiais e vídeos de estudo (aba Materiais).
     match /materiais/{materialId} {
       allow read: if true;
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Presença marcada por data específica (aba Pauta / Histórico de Frequência).
     match /presencas/{presencaId} {
-      allow read: if request.auth != null && (souAdmin()
+      allow read: if request.auth != null
+        && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || resource.data.uid == request.auth.uid
             || (request.auth.token.igrejaPoloId != null
                 && resource.data.local == request.auth.token.igrejaPoloId));
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Avaliações de desempenho.
     match /avaliacoes/{avaliacaoId} {
-      allow read: if request.auth != null && (souAdmin()
+      allow read: if request.auth != null
+        && (request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com"
             || resource.data.uid == request.auth.uid
             || (request.auth.token.igrejaPoloId != null
                 && resource.data.local == request.auth.token.igrejaPoloId));
-      allow create, update, delete: if souAdmin();
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Configurações (aba Configurações) — dados do proprietário/emissor do recibo.
     match /configuracoes/{configId} {
-      // Nome, CPF e endereço do emissor: só pra quem está logado de verdade (aluno,
-      // igreja ou admin gerando recibo) — visitante anônimo não lê.
-      allow read: if logadoDeVerdade();
-      allow create, update, delete: if souAdmin();
+      allow read: if request.auth != null;
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Despesas (aba Financeiro).
     match /despesas/{despesaId} {
-      allow read, write: if souAdmin();
+      allow read, write: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Metas de faturamento por polo/mês (aba Financeiro).
     match /metas/{metaId} {
-      allow read, write: if souAdmin();
+      allow read, write: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
+    }
+
+    // Aulas fora da grade do polo (data extra marcada na Pauta). Só o admin lê e grava.
+    match /aulasExtras/{aulaId} {
+      allow read, write: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
 
     // Cobranças por chamada (aba Financeiro > Cobranças por chamada) — status de pagamento
@@ -156,7 +142,8 @@ service cloud.firestore {
     // webhook do Mercado Pago e a criação do Pix gravam pelo servidor (Admin SDK), que não
     // passa por estas regras.
     match /cobrancas/{cobrancaId} {
-      allow read, write: if souAdmin();
+      allow read, write: if request.auth != null
+        && request.auth.token.email == "auladeinstrumentosmusicais2026@gmail.com";
     }
   }
 }
