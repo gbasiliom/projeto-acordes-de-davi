@@ -2,6 +2,8 @@
 // valores e cobranças por chamada. Extraído do App.jsx sem mudar o comportamento,
 // para poder ser testado isoladamente (ver regras.test.mjs).
 
+import { calcularCiclos } from './cobrancaCiclos.mjs';
+
 // (ex: "Wemersom Daniel Braun " -> "wemersomdanielbraun") — usada tanto pra gerar o id
 // de um polo novo (mesmo estilo dos ids já usados: saoluiz, matafria, chale) quanto pra
 // comparar nome/telefone na hora de detectar cadastros duplicados.
@@ -281,8 +283,11 @@ const VALOR_AULA_INDIVIDUAL_PADRAO = 25;
 //     do polo com presença vale R$ 200 e aparece quando a quinzena termina.
 const REGRAS_COBRANCA = {
   matafria: { modelo: 'individual_aulas', valorAula: 30, aulasPorCobranca: 5 },
-  saoluiz: { modelo: 'individual_quinzena', valorAula: 50 },
-  penhadococo: { modelo: 'pacote_mensal', valorMensal: 600, aulasPorMes: 4 },
+  // São Luiz e Igreja Tabernáculo: ciclo por aulas REGISTRADAS (presença ou falta), por aluno.
+  // Regra em cobrancaCiclos.mjs: presença e falta sem justificativa valem a aula; falta com
+  // justificativa vale 40%.
+  saoluiz: { modelo: 'ciclo_registro', valorAula: 50, aulasPorCiclo: 2 },
+  penhadococo: { modelo: 'ciclo_registro', valorAula: 150, aulasPorCiclo: 4 },
   agualimpa: { modelo: 'pacote_quinzena', valorAula: 200 }
 };
 
@@ -418,6 +423,43 @@ const calcularCobrancasPorChamada = ({ agendamentos, presencas, pagas, nomePolo,
         });
       });
     }
+  });
+
+  // ---- Ciclo por aulas registradas (São Luiz, Tabernáculo): por aluno ----
+  // Conta presenças E faltas. Só cobra ciclo fechado; presença vale a aula, falta vale a
+  // aula (sem justificativa) ou 40% (com justificativa). Ver cobrancaCiclos.mjs.
+  const registrosPorAluno = new Map();
+  presencas
+    .filter((p) => p.data && REGRAS_COBRANCA[p.local]?.modelo === 'ciclo_registro')
+    .forEach((p) => {
+      if (!registrosPorAluno.has(p.agendamentoId)) registrosPorAluno.set(p.agendamentoId, []);
+      registrosPorAluno.get(p.agendamentoId).push({ data: p.data, presente: p.presente === true, justificativa: p.justificativa || '' });
+    });
+
+  registrosPorAluno.forEach((registros, agId) => {
+    const ag = agPorId.get(agId);
+    if (!ag) return;
+    const regra = REGRAS_COBRANCA[ag.local];
+    const nome = ag.nome || '(sem nome)';
+    const local = nomePolo(ag.local);
+    const ciclos = calcularCiclos({ registros, valorAula: Number(valorAulaCobranca(ag, regra)), aulasPorCiclo: regra.aulasPorCiclo });
+    ciclos.filter((c) => c.fechado).forEach((c) => {
+      const primeira = c.datas[0];
+      const ultima = c.datas[c.datas.length - 1];
+      adicionar({
+        id: `ci_${agId}_${c.numero}`,
+        tipo: 'individual',
+        agendamentoId: agId,
+        localId: ag.local,
+        nome,
+        local,
+        valor: c.valor,
+        itens: c.itens,
+        periodo: `${dataBrIso(primeira)} a ${dataBrIso(ultima)} · ${c.datas.length} aula(s)`,
+        vencimento: ultima,
+        proximo: `próximo ciclo: ${regra.aulasPorCiclo} aulas registradas`
+      });
+    });
   });
 
   // ---- Pacote: por polo (aulas distintas por data) ----

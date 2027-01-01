@@ -3648,6 +3648,12 @@ export default function App() {
 
   // Cobranças por chamada (Mata Fria, São Luís, Tabernáculo, Água Limpa) — derivadas das
   // presenças marcadas. Ver REGRAS_COBRANCA.
+  // Aba Pagamentos: só aparece quem já teve alguma aula marcada na chamada (presença ou falta).
+  const agendamentosComChamada = useMemo(() => {
+    const comChamada = new Set(presencasCadastradas.map((p) => p.agendamentoId));
+    return agendamentos.filter((a) => comChamada.has(a.id));
+  }, [agendamentos, presencasCadastradas]);
+
   const cobrancasPorChamada = useMemo(() => calcularCobrancasPorChamada({
     agendamentos,
     presencas: presencasCadastradas,
@@ -3902,6 +3908,12 @@ export default function App() {
     if (regraPolo?.modelo === 'individual_aulas') {
       const n = regraPolo.aulasPorCobranca;
       datasComPresenca(presencasDoAluno).forEach((d, i) => idCobrancaDaData.set(d, `ind_${item.id}_${Math.floor(i / n) + 1}`));
+    } else if (regraPolo?.modelo === 'ciclo_registro') {
+      // Ciclo por aulas registradas (presença ou falta), na ordem das datas: mesma regra de
+      // calcularCiclos em cobrancaCiclos.mjs.
+      const n = regraPolo.aulasPorCiclo;
+      [...new Set(presencasDoAluno.filter((p) => p.data).map((p) => p.data))].sort()
+        .forEach((d, i) => idCobrancaDaData.set(d, `ci_${item.id}_${Math.floor(i / n) + 1}`));
     } else if (regraPolo?.modelo === 'individual_quinzena') {
       blocosDeQuinzena(datasComPresenca(presencasDoAluno)).forEach((b) => b.datas.forEach((d) => idCobrancaDaData.set(d, `qz_${item.id}_${b.indice}`)));
     } else if (regraPolo?.modelo === 'pacote_quinzena') {
@@ -3923,7 +3935,7 @@ export default function App() {
         situacao,
         extra: extrasDatas.has(data) && !datasCalendario.includes(data),
         avaliacoes: avaliacoesDoAluno.filter((a) => a.data === data).map((a) => a.texto),
-        cobranca: situacao === 'presente' ? cobrancaDaData(data) : null,
+        cobranca: (situacao === 'presente' || (situacao === 'falta' && regraPolo?.modelo === 'ciclo_registro')) ? cobrancaDaData(data) : null,
       };
     });
 
@@ -6059,7 +6071,7 @@ export default function App() {
               // combinado uma vez só pra igreja inteira) e, logo abaixo, os mesmos campos
               // de forma/data/valor/status que já existem na aba Igrejas — editar aqui
               // reflete lá e vice-versa, é o mesmo registro.
-              const pacoteFiltrados = agendamentos.filter(item => (
+              const pacoteFiltrados = agendamentosComChamada.filter(item => (
                 (filtroLocalPagamentos === 'todos' || item.local === filtroLocalPagamentos)
                 && (item.tipoPagamento || 'pacote') !== 'individual'
               ));
@@ -6292,7 +6304,7 @@ export default function App() {
             })()}
 
             {(() => {
-              const individuaisFiltrados = agendamentos.filter(item => (
+              const individuaisFiltrados = agendamentosComChamada.filter(item => (
                 (filtroLocalPagamentos === 'todos' || item.local === filtroLocalPagamentos)
                 && (item.tipoPagamento || 'pacote') === 'individual'
               ));
