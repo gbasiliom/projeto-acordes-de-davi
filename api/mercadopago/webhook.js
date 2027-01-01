@@ -36,7 +36,13 @@ const crypto = require('crypto');
 // assinatura nenhuma, então aqui sempre passa direto pro formato antigo.
 function assinaturaValida(req, dataId) {
   const secret = process.env.MERCADOPAGO_WEBHOOK_SECRET;
-  if (!secret) return true;
+  if (!secret) {
+    // Sem a assinatura configurada, a notificação ainda é conferida consultando o
+    // pagamento direto na API do Mercado Pago (mais abaixo). Avisa nos logs pra lembrar
+    // de configurar a variável na Vercel.
+    console.warn('MERCADOPAGO_WEBHOOK_SECRET não configurada — validação por assinatura desligada.');
+    return true;
+  }
 
   const assinatura = req.headers['x-signature'];
   const requestId = req.headers['x-request-id'];
@@ -109,6 +115,29 @@ async function handler(req, res) {
       : ehIgreja
         ? db.collection('igrejas').doc(referencia.slice('igreja:'.length))
         : db.collection('agendamentos').doc(referencia);
+
+    // Confere o valor pago com o valor combinado salvo no cadastro. Se não bater, não
+    // marca como pago: grava o divergente pra coordenação conferir no Mercado Pago.
+    // (Cobrança por chamada tem o próprio fluxo e não entra nessa conferência.)
+    if (pagamento.status === 'approved' && !ehCobranca) {
+      const snapAlvo = await docRef.get();
+      const valorEsperado = Number(snapAlvo.data()?.valorCombinado);
+      const valorRecebido = Number(pagamento.transaction_amount);
+      if (valorEsperado > 0 && Math.abs(valorRecebido - valorEsperado) > 0.009) {
+        console.error(`Pagamento ${paymentId} com valor divergente: recebido ${valorRecebido}, esperado ${valorEsperado} (${referencia}).`);
+        await docRef.set({
+          pagamentoDivergente: {
+            paymentId: String(paymentId),
+            valorRecebido,
+            valorEsperado,
+            em: new Date().toISOString()
+          },
+          statusPagamentoMP: pagamento.status
+        }, { merge: true });
+        res.status(200).end();
+        return;
+      }
+    }
 
     if (pagamento.status === 'approved') {
       const dadosAtualizados = {
